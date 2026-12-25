@@ -28,6 +28,15 @@ defmodule VzBeam.SshConnTest do
     assert Enum.member?(args, "-i")
   end
 
+  test "password_args/2 allows only a password login, once" do
+    args = SshConn.password_args("192.168.64.5", "deploy")
+    assert "BatchMode=no" in args
+    assert "PubkeyAuthentication=no" in args
+    assert "NumberOfPasswordPrompts=1" in args
+    assert List.last(args) == "deploy@192.168.64.5"
+    refute "-i" in args
+  end
+
   test "resolve_ip/2 returns {:ok, ip} when MAC matches" do
     leases = "{\n\tname=dev\n\tip_address=192.168.64.7\n\thw_address=1,#{@mac}\n}\n"
     manifest = %{"macAddress" => @mac}

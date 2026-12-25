@@ -9,13 +9,27 @@ defmodule VzBeam.SshConn do
   @spec args(String.t(), String.t()) :: [String.t()]
   # IdentitiesOnly: a full ssh-agent otherwise uses up sshd's attempts before our key.
   def args(ip, user) do
+    ["-i", Keys.private(), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"] ++
+      destination(ip, user)
+  end
+
+  @doc "Args for one password login. ssh gets the password from `SSH_ASKPASS`."
+  @spec password_args(String.t(), String.t()) :: [String.t()]
+  def password_args(ip, user) do
     [
-      "-i",
-      Keys.private(),
       "-o",
-      "IdentitiesOnly=yes",
+      "BatchMode=no",
       "-o",
-      "BatchMode=yes",
+      "PubkeyAuthentication=no",
+      "-o",
+      "PreferredAuthentications=password,keyboard-interactive",
+      "-o",
+      "NumberOfPasswordPrompts=1"
+    ] ++ destination(ip, user)
+  end
+
+  defp destination(ip, user) do
+    [
       "-o",
       "StrictHostKeyChecking=no",
       "-o",
