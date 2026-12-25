@@ -20,6 +20,7 @@ defmodule VzBeam.SshConnTest do
     args = SshConn.args("192.168.64.5", "deploy")
     joined = Enum.join(args, " ")
     assert joined =~ "BatchMode=yes"
+    assert "IdentitiesOnly=yes" in args
     assert joined =~ "deploy@192.168.64.5"
     # private key arg is present
     key = VzBeam.Keys.private()

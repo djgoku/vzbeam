@@ -96,9 +96,10 @@ defmodule VzBeam.Commands.Stop do
 
   defp manifest_error(reason), do: {:error, 1, ["stop: ", Manifest.describe_error(reason), "\n"]}
 
-  defp default_deps do
+  @doc false
+  def default_deps do
     %{
-      ssh: fn args -> System.cmd("ssh", args, stderr_to_stdout: true) end,
+      ssh: fn args -> System.cmd(SshConn.exe(), args, stderr_to_stdout: true) end,
       leases: &Leases.read/0,
       reap_ms: @reap_ms
     }

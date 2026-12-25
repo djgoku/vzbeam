@@ -59,12 +59,27 @@ defmodule VzBeam.Commands.StopTest do
     assert {:ok, msg} = Stop.run(["dev"], %{ssh: ssh, leases: fn -> leases() end, reap_ms: 5_000})
     assert IO.iodata_to_binary(msg) =~ "stopped dev"
     assert_received {:ssh, args}
+    assert "IdentitiesOnly=yes" in args
     joined = Enum.join(args, " ")
 
     assert joined =~ "BatchMode=yes" and joined =~ "sudo -n shutdown -h now" and
              joined =~ "admin@192.168.64.7"
 
     refute File.exists?(VzBeam.Pidfile.path("dev"))
+  end
+
+  @tag :macos
+  test "shuts down with Apple's ssh, not one from PATH", %{home: home} do
+    shadow = Path.join(home, "shadow")
+    File.mkdir_p!(shadow)
+    File.write!(Path.join(shadow, "ssh"), "#!/bin/sh\nexit 42\n")
+    File.chmod!(Path.join(shadow, "ssh"), 0o755)
+    path = System.get_env("PATH")
+    System.put_env("PATH", shadow <> ":" <> path)
+    on_exit(fn -> System.put_env("PATH", path) end)
+
+    assert {banner, 0} = Stop.default_deps().ssh.(["-V"])
+    assert banner =~ "OpenSSH"
   end
 
   test "times out when the VM does not stop" do
