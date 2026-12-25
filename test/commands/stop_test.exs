@@ -155,6 +155,35 @@ defmodule VzBeam.Commands.StopTest do
     end
   end
 
+  test "reports a refused SSH login at once instead of waiting for a shutdown" do
+    for {name, login, methods} <- [
+          {"dev", "admin@192.168.64.7", "publickey,password,keyboard-interactive"},
+          {"obsd", "deploy@192.168.64.8", "publickey"}
+        ] do
+      ssh = fn _ -> {"#{login}: Permission denied (#{methods}).\r\n", 255} end
+
+      assert {:error, 1, message} =
+               Stop.run([name], %{ssh: ssh, leases: fn -> leases() end, reap_ms: 0})
+
+      text = IO.iodata_to_binary(message)
+      assert text =~ "#{login} refused the SSH login"
+      assert text =~ VzBeam.Keys.public()
+      assert text =~ "vzbeam kill #{name}"
+      refute text =~ "did not stop in time"
+      refute text =~ "\r"
+      assert File.exists?(VzBeam.Pidfile.path(name))
+    end
+  end
+
+  test "a permission error from the guest's own command is not a refused login" do
+    ssh = fn _ -> {"sh: /sbin/shutdown: Permission denied\n", 126} end
+
+    assert {:error, 1, message} =
+             Stop.run(["dev"], %{ssh: ssh, leases: fn -> leases() end, reap_ms: 0})
+
+    refute IO.iodata_to_binary(message) =~ "refused the SSH login"
+  end
+
   test "does not misclassify a bare SSH Operation not permitted as a doas denial" do
     ssh = fn _ -> {"ssh: connect to host guest port 22: Operation not permitted\n", 255} end
 

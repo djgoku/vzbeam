@@ -42,6 +42,11 @@ defmodule VzBeam.SshConn do
     ]
   end
 
+  @doc "Whether ssh failed because the guest refused the login, so the command never ran."
+  @spec login_refused?(String.t(), String.t(), String.t(), non_neg_integer) :: boolean
+  def login_refused?(ip, user, out, status),
+    do: status == 255 and String.contains?(out, "#{user}@#{ip}: Permission denied (")
+
   @spec resolve_ip(map, String.t()) :: {:ok, String.t()} | {:error, :no_lease}
   def resolve_ip(manifest, leases) do
     case Leases.lookup_ip(leases, manifest["macAddress"]) do
