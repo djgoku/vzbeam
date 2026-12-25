@@ -30,6 +30,18 @@ description = "Install deps and run the test suite, then the release task's mock
 depends = ["deps"]
 run = ["mix test", "bash test/ci/release_test.sh"]
 
+[tasks.verify]
+description = "Drive real macOS VMs: verify build | doctor | quick <base> | recovery <base> | full <build-id>"
+run = ".claude/skills/verify/verify.sh"
+
+[tasks.vzcheck]
+description = "Check the sidecar's VM configurations against Virtualization.framework (starts no VM)"
+run = [
+  "swift build --package-path swift --product vzcheck",
+  "codesign --force --sign - --entitlements swift/vz.entitlements swift/.build/debug/vzcheck",
+  "swift/.build/debug/vzcheck",
+]
+
 [tasks.build]
 description = "Build the Burrito single-file release (carries the signed vz sidecar)"
 depends = ["deps"]
