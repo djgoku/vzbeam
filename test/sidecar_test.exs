@@ -23,7 +23,7 @@ defmodule VzBeam.SidecarTest do
   end
 
   # Write a throwaway sidecar that emits `body` (sh) and point VZBEAM_VZ at it.
-  defp fake_vz_emitting(body, protocol \\ 2) do
+  defp fake_vz_emitting(body, protocol \\ 3) do
     path = Path.join(System.tmp_dir!(), "fake_vz_emit_#{System.unique_integer([:positive])}")
 
     File.write!(
@@ -38,10 +38,10 @@ defmodule VzBeam.SidecarTest do
     :ok
   end
 
-  defp protocol2_runner(runner) do
+  defp current_runner(runner) do
     fn path, args, opts ->
       case args do
-        ["--version"] -> {~s({"type":"version","protocol":2}\n), 0}
+        ["--version"] -> {~s({"type":"version","protocol":3}\n), 0}
         _ -> runner.(path, args, opts)
       end
     end
@@ -98,7 +98,7 @@ defmodule VzBeam.SidecarTest do
     end
   end
 
-  test "check_version accepts protocol 2 (real subprocess, default runner)" do
+  test "check_version accepts protocol 3 (real subprocess, default runner)" do
     {:ok, path} = Sidecar.locate()
     assert :ok = Sidecar.check_version(path)
   end
@@ -108,7 +108,7 @@ defmodule VzBeam.SidecarTest do
 
     runner = fn path, ["--version"], _ ->
       send(parent, {:ran_at, path})
-      {~s({"type":"version","protocol":2}\n), 0}
+      {~s({"type":"version","protocol":3}\n), 0}
     end
 
     assert :ok = Sidecar.check_version("/explicit/vz", runner)
@@ -117,7 +117,7 @@ defmodule VzBeam.SidecarTest do
 
   test "image_info parses the image event (injected runner)" do
     runner =
-      protocol2_runner(fn _p, ["image-info", "latest"], _ ->
+      current_runner(fn _p, ["image-info", "latest"], _ ->
         {~s({"type":"image","version":"26.5.1","build":"25F80","url":"u","source":"latest"}\n), 0}
       end)
 
@@ -125,11 +125,25 @@ defmodule VzBeam.SidecarTest do
              Sidecar.image_info("latest", runner)
   end
 
+  test "check_provision accepts what the sidecar accepts" do
+    assert :ok = Sidecar.check_provision("/tmp/account.json")
+  end
+
+  test "check_provision passes on the framework's message and the path it was given" do
+    fake_vz_emitting("""
+    echo "{\\"type\\":\\"error\\",\\"domain\\":\\"VZErrorDomain\\",\\"code\\":40002,\\"message\\":\\"$1 $2 refused\\"}"
+    exit 1
+    """)
+
+    assert {:error, {:vz, "VZErrorDomain", 40002, "check-provision /a.json refused"}} =
+             Sidecar.check_provision("/a.json")
+  end
+
   test "reid passes the guest and parses the identity" do
     parent = self()
 
     runner =
-      protocol2_runner(fn _path, ["reid", "--guest", "openbsd"], _opts ->
+      current_runner(fn _path, ["reid", "--guest", "openbsd"], _opts ->
         send(parent, :openbsd_reid)
 
         {~s({"type":"reid","machineIdentifier":"GENERIC","macAddress":"5e:11:22:33:44:55"}\n), 0}
@@ -147,13 +161,13 @@ defmodule VzBeam.SidecarTest do
 
   test "truncated output surfaces as :unterminated" do
     # no trailing newline
-    runner = protocol2_runner(fn _p, _a, _ -> {~s({"type":"image","build":"25F80"}), 0} end)
+    runner = current_runner(fn _p, _a, _ -> {~s({"type":"image","build":"25F80"}), 0} end)
     assert {:error, :unterminated} = Sidecar.image_info("latest", runner)
   end
 
   test "non-zero exit dominates a terminal event (spec precedence)" do
     runner =
-      protocol2_runner(fn _p, _a, _ ->
+      current_runner(fn _p, _a, _ ->
         {~s({"type":"image","version":"26","build":"X","url":"u","source":"s"}\n), 1}
       end)
 
@@ -169,8 +183,8 @@ defmodule VzBeam.SidecarTest do
       1
     )
 
-    assert {:error, {:incompatible, 1, 2}} = Sidecar.reid(:openbsd)
-    assert {:error, {:incompatible, 1, 2}} = Sidecar.install(@install)
+    assert {:error, {:incompatible, 1, 3}} = Sidecar.reid(:openbsd)
+    assert {:error, {:incompatible, 1, 3}} = Sidecar.install(@install)
   end
 
   test "stream/4 yields progress events then the restored terminal (real Port + fake_vz)" do

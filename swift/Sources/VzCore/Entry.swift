@@ -7,6 +7,7 @@ public func dispatch(_ argv: [String]) {
     switch sub {
     case "--version": runVersion(); exit(0)
     case "reid": runReid(rest); exit(0)
+    case "check-provision": runCheckProvision(rest)
     case "image-info": runImageInfo(rest)
     case "restore": runRestore(rest)
     case "install": runInstall(rest)

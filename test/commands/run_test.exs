@@ -134,7 +134,7 @@ defmodule VzBeam.Commands.RunTest do
 
     File.write!(
       stale,
-      "#!/bin/sh\necho '{\"type\":\"version\",\"protocol\":1}'\n"
+      "#!/bin/sh\necho '{\"type\":\"version\",\"protocol\":2}'\n"
     )
 
     File.chmod!(stale, 0o755)
@@ -144,7 +144,7 @@ defmodule VzBeam.Commands.RunTest do
              Run.run(["dev"], deps(fn _, _ -> flunk("stale sidecar must not spawn") end))
 
     text = IO.iodata_to_binary(message)
-    assert text =~ "protocol 1"
+    assert text =~ "protocol 2"
     assert text =~ "mix vz.build"
   end
 
