@@ -23,7 +23,9 @@ defmodule VzBeam.CLI do
   Bundles:
     new <name> --image <latest|PATH|URL|BUILD>  restore a fresh base
     new <name> --iso PATH      install OpenBSD interactively from a local ISO
+    new <name> --config FILE     restore macOS and set it up unattended
     new <name> <base>            clone a stopped base (CoW)
+    provision <name> --config FILE  set up a restored macOS bundle, or resume
     set <name> [--cpu N] [--mem-gb M] [--disk-gb G]  change a stopped VM
     rm <name>                    delete a stopped bundle
 
@@ -74,14 +76,21 @@ defmodule VzBeam.CLI do
     "new" => """
     Usage: vzbeam new <name> --image <latest|PATH|URL|BUILD>   restore a fresh base
            vzbeam new <name> --iso PATH                        install OpenBSD interactively
+           vzbeam new <name> --config FILE                     restore macOS, set it up
            vzbeam new <name> <base>                            clone a stopped base (CoW)
 
-    Flags (both forms):
+    Sizing flags (all forms):
       --cpu N       CPU count       (default #{@d.cpu}; a clone inherits its base)
       --mem-gb M    memory in GiB   (default #{@d.mem_gb}; a clone inherits its base)
       --disk-gb G   disk in GiB     (default #{@d.disk_gb}; sparse, so unused space costs
                     nothing on the host. An installer uses the full size. A clone
                     only grows past its base; see `vzbeam help set`.)
+
+    --config FILE restores a base and then runs `provision` on it (see
+    `vzbeam help provision` for the file). --cpu, --mem-gb, --disk-gb and --image
+    override the file. Needs a macOS 27 host and image. An account that macOS
+    would reject is reported before the restore. If setup fails after the
+    restore, the bundle is kept and the command to resume is printed.
 
     OpenBSD install flags:
       --ssh-user USER       SSH user to store for this bundle (default #{@d.ssh_user})
@@ -96,6 +105,38 @@ defmodule VzBeam.CLI do
     --image remains the macOS IPSW restore form:
 
     #{@spec_help}\
+    """,
+    "provision" => """
+    Usage: vzbeam provision <name> --config FILE
+
+    Take a restored macOS bundle to a stopped base that is ready to clone, with no
+    clicks: boot it, create the user (in place of Setup Assistant), install vzbeam's
+    SSH key, grant the user passwordless sudo, run the setup script, shut down.
+    Safe to rerun after any failure. `new <name> --config FILE` does the restore
+    and this. Needs a macOS 27 host and guest.
+
+    A bundle with no stored SSH user (from `new --image`) takes the one in FILE
+    once that user has logged in. A different stored user is refused.
+
+    FILE is JSON. "image" and "user.password" are required:
+
+      {
+        "image": "latest", "cpu": #{@d.cpu}, "memGb": #{@d.mem_gb}, "diskGb": #{@d.disk_gb},
+        "user": {"name": "#{@d.ssh_user}", "fullName": "Admin", "password": "admin",
+                 "autoLogin": true},
+        "setup": "setup.sh"
+      }
+
+    "setup" and a local "image" are relative to FILE. The script runs in the guest
+    as the user, and the VM stays running if it fails. "provision" ignores "image"
+    and the sizes.
+
+    The script keeps running in the guest if vzbeam is interrupted. A rerun then
+    says so: wait and rerun, or `vzbeam kill <name>`. The guest's copy of the
+    script is removed after success and kept after a failure.
+
+    The password is plain text in FILE and the user gets passwordless sudo: use it
+    for disposable guests only.
     """,
     "set" => """
     Usage: vzbeam set <name> [--cpu N] [--mem-gb M] [--disk-gb G]
@@ -222,6 +263,7 @@ defmodule VzBeam.CLI do
   def run(["fetch" | rest]), do: VzBeam.Commands.Fetch.run(rest)
   def run(["images" | rest]), do: VzBeam.Commands.Images.run(rest)
   def run(["new" | rest]), do: VzBeam.Commands.New.run(rest)
+  def run(["provision" | rest]), do: VzBeam.Commands.Provision.run(rest)
   def run(["rm" | rest]), do: VzBeam.Commands.Rm.run(rest)
   def run(["set" | rest]), do: VzBeam.Commands.Set.run(rest)
   def run(["run" | rest]), do: VzBeam.Commands.Run.run(rest)
