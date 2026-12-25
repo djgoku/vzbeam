@@ -59,6 +59,7 @@ jobs {
     }
     steps {
       ...setup
+      new { run = "mise run check-workflows" }
       new { run = "mise run ci" }
       new { run = "xcrun swift test -c release --package-path swift" }
     }

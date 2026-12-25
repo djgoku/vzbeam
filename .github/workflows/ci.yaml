@@ -25,6 +25,7 @@ jobs:
         arch="$(uname -m)"
         echo "runner arch: ${arch}"
         test "${arch}" = "arm64"
+    - run: mise run check-workflows
     - run: mise run ci
     - run: xcrun swift test -c release --package-path swift
   release:
