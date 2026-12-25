@@ -1,99 +1,90 @@
+# Generated from Workflow.pkl. DO NOT EDIT.
 name: ci
-
-on:
-  workflow_dispatch:
-  pull_request:
+'on':
+  pull_request: {}
   push:
-    branches: ["main"]
-
+    branches:
+    - main
+  workflow_dispatch: {}
 jobs:
-  # `xcode-27` is GitHub's label for its macOS 27 arm64 image; there is no `macos-27` label.
   test:
-    runs-on: xcode-27
-    timeout-minutes: 15
     concurrency:
       group: test-${{ github.ref }}
       cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: jdx/mise-action@v4
-        with:
-          version: 2026.9.12
-      - name: Assert Apple Silicon
-        run: |
-          arch="$(uname -m)"
-          echo "runner arch: ${arch}"
-          test "${arch}" = "arm64"
-      - run: mise run ci
-      - run: xcrun swift test -c release --package-path swift
-
-  # Publishes on a version bump pushed to main. A workflow_dispatch run from a branch publishes a
-  # release candidate: `mise run release` refuses a stable version off main, so the branch sets a
-  # pre-release version (0.3.2-rc.1) that becomes a GitHub prerelease and never takes Latest.
-  # Keep signing in this workflow file: mise's signer continuity pins the workflow path.
-  release:
-    needs: [test]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
-    timeout-minutes: 30
-    permissions:
-      contents: write
-      id-token: write # keyless packslip signing + build provenance
-      attestations: write # build provenance
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        fetch-depth: 0
+    - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+      with:
+        version: 2026.9.12
+    - name: Assert Apple Silicon
+      run: |
+        arch="$(uname -m)"
+        echo "runner arch: ${arch}"
+        test "${arch}" = "arm64"
+    - run: mise run check-workflows
+    - run: mise run ci
+    - run: xcrun swift test -c release --package-path swift
+  release:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    needs:
+    - test
     concurrency:
       group: release-${{ github.ref }}
       cancel-in-progress: false
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    runs-on: xcode-27
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: jdx/mise-action@v4
-        with:
-          version: 2026.9.12
-      - name: Assert Apple Silicon
-        run: |
-          arch="$(uname -m)"
-          echo "runner arch: ${arch}"
-          test "${arch}" = "arm64"
-      - name: Log toolchain (Xcode/Swift)
-        run: |
-          xcode-select -p
-          xcrun swift --version
-      - id: release
-        run: mise run release
-      # The packslip's provenance link points at this attestation (by the binary's digest).
-      - if: steps.release.outputs.created == 'true'
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-path: burrito_out/vzbeam
-
-  # Exercises the full release path (version -> build -> checksum -> packslip sign + verify, with
-  # a throwaway key and no Rekor entry) on a fresh runner for every PR, stopping before publish.
-  # This is what catches release breakage before merge, since the `release` job above only
-  # publishes on push to main or a manual dispatch.
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        fetch-depth: 0
+    - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+      with:
+        version: 2026.9.12
+    - name: Assert Apple Silicon
+      run: |
+        arch="$(uname -m)"
+        echo "runner arch: ${arch}"
+        test "${arch}" = "arm64"
+    - name: Log toolchain (Xcode/Swift)
+      run: |
+        xcode-select -p
+        xcrun swift --version
+    - id: release
+      run: mise run release
+    - if: steps.release.outputs.created == 'true'
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+      with:
+        subject-path: burrito_out/vzbeam
   release-dry-run:
-    needs: [test]
     if: github.event_name == 'pull_request'
+    needs:
+    - test
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: jdx/mise-action@v4
-        with:
-          version: 2026.9.12
-      - name: Assert Apple Silicon
-        run: |
-          arch="$(uname -m)"
-          echo "runner arch: ${arch}"
-          test "${arch}" = "arm64"
-      - name: Log toolchain (Xcode/Swift)
-        run: |
-          xcode-select -p
-          xcrun swift --version
-      - run: mise run release --dry-run
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        fetch-depth: 0
+    - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+      with:
+        version: 2026.9.12
+    - name: Assert Apple Silicon
+      run: |
+        arch="$(uname -m)"
+        echo "runner arch: ${arch}"
+        test "${arch}" = "arm64"
+    - name: Log toolchain (Xcode/Swift)
+      run: |
+        xcode-select -p
+        xcrun swift --version
+    - run: mise run release --dry-run
