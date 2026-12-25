@@ -24,12 +24,14 @@ defmodule VzBeam.Commands.Run do
 
   def run(args, deps) do
     case RunOptions.parse(args) do
-      {:ok, opts} -> start(opts, deps)
+      {:ok, opts} -> boot(opts, deps)
       {:error, reason} -> options_error(reason)
     end
   end
 
-  defp start(%{name: name} = opts, deps) do
+  @doc "Boot from parsed options. `:provision`, which `run` never sets, names a provisioning file."
+  @spec boot(map, map) :: {:ok, iodata} | {:error, non_neg_integer, iodata}
+  def boot(%{name: name} = opts, deps \\ default_deps()) do
     with {:ok, m} <- Manifest.read_or(name, :no_such_bundle),
          :ok <- refute_running(name),
          :ok <- validate_policy(m, opts),
@@ -217,7 +219,7 @@ defmodule VzBeam.Commands.Run do
         # Shown in the window title, so several open VMs can be told apart.
         "--name",
         name
-      ] ++ share_args(share) ++ iso_args(iso)
+      ] ++ share_args(share) ++ iso_args(iso) ++ provision_args(opts)
   end
 
   defp identity_args(%{"guestOS" => "macos"} = manifest, bundle) do
@@ -257,6 +259,8 @@ defmodule VzBeam.Commands.Run do
   defp share_args(%{tag: t, path: p}), do: ["--share", t, p]
   defp iso_args(nil), do: []
   defp iso_args(path), do: ["--iso", path]
+  defp provision_args(%{provision: path}), do: ["--provision", path]
+  defp provision_args(_), do: []
 
   defp validate_policy(manifest, opts) do
     cond do

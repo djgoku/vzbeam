@@ -56,6 +56,7 @@ defmodule VzBeam.Commands.SshTest do
     # through vzbeam (binary-safe, streamed, and stdout stays stdout).
     assert {:ok, ""} = Ssh.run(["dev", "--", "uname", "-a"], deps)
     assert_received {:ssh, args}
+    assert "IdentitiesOnly=yes" in args
     joined = Enum.join(args, " ")
     assert joined =~ "BatchMode=yes" and joined =~ "admin@192.168.64.7"
     assert List.last(args) == "-a" and Enum.at(args, -2) == "uname"
@@ -102,6 +103,24 @@ defmodule VzBeam.Commands.SshTest do
 
     assert {<<255, 0, 254>>, 3} =
              System.cmd(System.find_executable("elixir"), ["-pa", ebin, "-e", script])
+  end
+
+  @tag :macos
+  test "connects with Apple's ssh, not one from PATH", %{home: home} do
+    shadow = Path.join(home, "shadow")
+    File.mkdir_p!(shadow)
+    File.write!(Path.join(shadow, "ssh"), "#!/bin/sh\nexit 42\n")
+    File.chmod!(Path.join(shadow, "ssh"), 0o755)
+    ebin = Path.join(:code.lib_dir(:vzbeam), "ebin")
+    script = ~S|System.halt(VzBeam.Commands.Ssh.default_deps().ssh.(["-V"]))|
+
+    assert {banner, 0} =
+             System.cmd(System.find_executable("elixir"), ["-pa", ebin, "-e", script],
+               env: [{"PATH", shadow <> ":" <> System.get_env("PATH")}],
+               stderr_to_stdout: true
+             )
+
+    assert banner =~ "OpenSSH"
   end
 
   test "errors when there is no lease" do

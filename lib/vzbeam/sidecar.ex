@@ -2,10 +2,11 @@ defmodule VzBeam.Sidecar do
   @moduledoc "Locate, version-check, and invoke the Swift `vz` sidecar."
   alias VzBeam.{Home, Protocol, Shell}
 
-  @protocol_version 2
+  @protocol_version 3
   @line_max 1_048_576
   @terminals %{
     "image-info" => ["image"],
+    "check-provision" => ["provision_ok"],
     "restore" => ["restored"],
     "install" => ["installed"],
     "reid" => ["reid"],
@@ -109,6 +110,15 @@ defmodule VzBeam.Sidecar do
     with {:ok, events} <- call("image-info", [spec], runner),
          {:event, "image", m} <- find(events, "image") do
       {:ok, %{version: m["version"], build: m["build"], url: m["url"], source: m["source"]}}
+    end
+  end
+
+  @doc "The framework's verdict on a provisioning file. Starts no VM."
+  @spec check_provision(Path.t(), fun) :: :ok | {:error, term}
+  def check_provision(path, runner \\ &System.cmd/3) do
+    with {:ok, events} <- call("check-provision", [path], runner),
+         {:event, "provision_ok", _} <- find(events, "provision_ok") do
+      :ok
     end
   end
 

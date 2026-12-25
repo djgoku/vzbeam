@@ -1,0 +1,8 @@
+{
+  "image": "latest",
+  "cpu": 8,
+  "memGb": 16,
+  "diskGb": 100,
+  "user": { "name": "admin", "fullName": "Admin", "password": "admin", "autoLogin": true },
+  "setup": "setup.sh"
+}

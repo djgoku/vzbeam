@@ -20,11 +20,21 @@ defmodule VzBeam.SshConnTest do
     args = SshConn.args("192.168.64.5", "deploy")
     joined = Enum.join(args, " ")
     assert joined =~ "BatchMode=yes"
+    assert "IdentitiesOnly=yes" in args
     assert joined =~ "deploy@192.168.64.5"
     # private key arg is present
     key = VzBeam.Keys.private()
     assert Enum.member?(args, key)
     assert Enum.member?(args, "-i")
+  end
+
+  test "password_args/2 allows only a password login, once" do
+    args = SshConn.password_args("192.168.64.5", "deploy")
+    assert "BatchMode=no" in args
+    assert "PubkeyAuthentication=no" in args
+    assert "NumberOfPasswordPrompts=1" in args
+    assert List.last(args) == "deploy@192.168.64.5"
+    refute "-i" in args
   end
 
   test "resolve_ip/2 returns {:ok, ip} when MAC matches" do

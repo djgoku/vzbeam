@@ -33,7 +33,7 @@ defmodule VzBeam.Commands.Ssh do
   end
 
   @doc false
-  def ssh_port(args, exe \\ System.find_executable("ssh")) do
+  def ssh_port(args, exe \\ SshConn.exe()) do
     port = Port.open({:spawn_executable, exe}, [:nouse_stdio, :exit_status, args: args])
 
     receive do
@@ -53,7 +53,8 @@ defmodule VzBeam.Commands.Ssh do
 
   defp manifest_error(reason), do: {:error, 1, ["ssh: ", Manifest.describe_error(reason), "\n"]}
 
-  defp default_deps do
+  @doc false
+  def default_deps do
     %{leases: &Leases.read/0, ssh: &ssh_port/1}
   end
 end

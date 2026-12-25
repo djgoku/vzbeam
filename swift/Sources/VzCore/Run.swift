@@ -33,6 +33,7 @@ public func parseRunOpts(_ args: [String]) throws -> RunOpts {
     let aux = a.value("aux")
     let nvram = a.value("nvram")
     let iso = a.value("iso")
+    let provision = a.value("provision")
 
     switch guest {
     case .macos:
@@ -40,7 +41,7 @@ public func parseRunOpts(_ args: [String]) throws -> RunOpts {
             throw ConfigError.badField("macos options")
         }
     case .openbsd:
-        guard nvram != nil, hardwareModel == nil, aux == nil, share == nil else {
+        guard nvram != nil, hardwareModel == nil, aux == nil, share == nil, provision == nil else {
             throw ConfigError.badField("openbsd options")
         }
     }
@@ -50,7 +51,8 @@ public func parseRunOpts(_ args: [String]) throws -> RunOpts {
                    cpu: cpu, mem: mem, gui: a.has("gui"), width: w, height: h,
                    share: share, createNVRAM: false,
                    recovery: guest == .openbsd && iso != nil,
-                   name: a.value("name").flatMap { $0.isEmpty ? nil : $0 })
+                   name: a.value("name").flatMap { $0.isEmpty ? nil : $0 },
+                   provision: provision)
 }
 
 private func parseResolution(_ s: String) -> (Int, Int) {
@@ -75,7 +77,9 @@ final class RunSession: NSObject, VZVirtualMachineDelegate {
 
     func start() {
         let cfg: VZVirtualMachineConfiguration
+        let startOptions: VZVirtualMachineStartOptions?
         do {
+            startOptions = try makeStartOptions()
             let preparation = try prepareRunOptions(opts)
             self.preparation = preparation
             cfg = try buildConfiguration(preparation.options)
@@ -85,13 +89,27 @@ final class RunSession: NSObject, VZVirtualMachineDelegate {
         let vm = VZVirtualMachine(configuration: cfg)   // main queue
         vm.delegate = self; self.vm = vm
         installSignalTrap()
-        vm.start { [weak self] result in
-            switch result {
-            case .success: self?.completeStart(vm: vm)
-            case .failure(let e): self?.finishError(e)
+        if let startOptions {
+            vm.start(options: startOptions) { [weak self] error in
+                if let error { self?.finishError(error) } else { self?.completeStart(vm: vm) }
+            }
+        } else {
+            vm.start { [weak self] result in
+                switch result {
+                case .success: self?.completeStart(vm: vm)
+                case .failure(let e): self?.finishError(e)
+                }
             }
         }
         if opts.gui { runGUI(vm: vm) } else { RunLoop.main.run() }
+    }
+
+    private func makeStartOptions() throws -> VZVirtualMachineStartOptions? {
+        guard let path = opts.provision else { return nil }
+        guard #available(macOS 27.0, *) else {
+            throw ConfigError.unsupported("unattended macOS setup requires a macOS 27 or newer host")
+        }
+        return try provisioningStartOptions(Provisioning.load(from: path))
     }
 
     private func installSignalTrap() {

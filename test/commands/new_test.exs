@@ -69,7 +69,16 @@ defmodule VzBeam.Commands.NewTest do
       claim_pending: &PendingBundle.claim/1,
       cleanup_pending: &PendingBundle.cleanup/1,
       promote_pending: &PendingBundle.promote/1,
-      progress: fn _io -> :ok end
+      progress: fn _io -> :ok end,
+      check_account: fn user ->
+        send(self(), {:check_account, user.name})
+        :ok
+      end,
+      provision: fn name, config ->
+        send(self(), {:provision, name, config})
+        {:ok, ["provisioned ", name, "\n"]}
+      end,
+      os_version: fn -> {27, 0, 0} end
     }
   end
 
@@ -573,6 +582,145 @@ defmodule VzBeam.Commands.NewTest do
       refute File.exists?(Path.join(home, "fresh"))
       refute File.exists?(Path.join(home, "fresh.pending"))
     end
+  end
+
+  describe "--config" do
+    setup %{home: home} do
+      path = Path.join(home, "base config.json")
+
+      File.write!(
+        path,
+        Jason.encode!(%{
+          "image" => "latest",
+          "cpu" => 8,
+          "memGb" => 16,
+          "diskGb" => 2,
+          "user" => %{"name" => "ci", "password" => "hunter22"}
+        })
+      )
+
+      {:ok, path: path}
+    end
+
+    defp deps27 do
+      base = deps()
+
+      %{
+        base
+        | ensure: fn spec ->
+            send(self(), {:ensure, spec})
+            {:ok, :cached, %{"version" => "27.0", "build" => "27A1", "file" => "27A1.ipsw"}}
+          end,
+          restore: fn opts, report ->
+            send(self(), {:restore, opts})
+            base.restore.(opts, report)
+          end
+      }
+    end
+
+    test "restores with the file's sizes and user, then provisions", %{home: home, path: path} do
+      assert {:ok, out} = New.run(["fresh", "--config", path], deps27())
+      assert IO.iodata_to_binary(out) =~ "provisioned fresh"
+      assert_received {:ensure, "latest"}
+      assert_received {:restore, %{cpu: 8, disk_size: 2_147_483_648}}
+      assert_received {:provision, "fresh", %{user: %{name: "ci"}}}
+
+      manifest = Jason.decode!(File.read!(Path.join([home, "fresh", "config.json"])))
+      assert manifest["sshUser"] == "ci"
+      assert manifest["cpuCount"] == 8 and manifest["memoryBytes"] == 16 * @gb
+    end
+
+    test "command line sizes and image override the file", %{home: home, path: path} do
+      args = ["fresh", "--config", path, "--cpu", "2", "--mem-gb", "4", "--disk-gb", "1"]
+
+      assert {:ok, _} = New.run(args ++ ["--image", "27A1"], deps27())
+      assert_received {:ensure, "27A1"}
+      assert_received {:restore, %{cpu: 2, disk_size: @gb}}
+      manifest = Jason.decode!(File.read!(Path.join([home, "fresh", "config.json"])))
+      assert manifest["memoryBytes"] == 4 * @gb
+    end
+
+    test "a host older than macOS 27 is rejected before the image is fetched", %{path: path} do
+      old = %{deps27() | os_version: fn -> {26, 5, 1} end}
+
+      assert {:error, 1, message} = New.run(["fresh", "--config", path], old)
+      assert IO.iodata_to_binary(message) =~ "macOS 27 or newer host"
+      refute_received {:ensure, _}
+    end
+
+    test "an account macOS rejects stops before the image is fetched", %{home: home, path: path} do
+      message = "Short name 'ci' is not valid"
+
+      rejecting = %{
+        deps27()
+        | check_account: fn _ -> {:error, {:vz, "VZErrorDomain", 40002, message}} end
+      }
+
+      assert {:error, 2, output} = New.run(["fresh", "--config", path], rejecting)
+      assert IO.iodata_to_binary(output) =~ "rejects the account in the config: " <> message
+      refute_received {:ensure, _}
+      refute File.exists?(Path.join(home, "fresh"))
+    end
+
+    test "a check that cannot run stops too", %{path: path} do
+      broken = %{deps27() | check_account: fn _ -> {:error, {:exit, 2}} end}
+
+      assert {:error, 1, output} = New.run(["fresh", "--config", path], broken)
+      assert IO.iodata_to_binary(output) =~ "new failed"
+      refute_received {:ensure, _}
+    end
+
+    test "an image older than macOS 27 is rejected before the restore", %{home: home, path: path} do
+      old = %{
+        deps27()
+        | ensure: fn _ ->
+            {:ok, :cached, %{"version" => "26.5.1", "build" => "25F80", "file" => "25F80.ipsw"}}
+          end
+      }
+
+      assert {:error, 1, message} = New.run(["fresh", "--config", path], old)
+      assert IO.iodata_to_binary(message) =~ "macOS 27 or newer image; this one is 26.5.1"
+      refute_received {:restore, _}
+      refute File.exists?(Path.join(home, "fresh"))
+      refute File.exists?(Path.join(home, "fresh.pending"))
+    end
+
+    test "a failure after the restore keeps the bundle and says how to resume", %{
+      home: home,
+      path: path
+    } do
+      failing = %{
+        deps27()
+        | provision: fn _, _ -> {:error, 7, "provision: the setup script exited\n"} end
+      }
+
+      assert {:error, 7, message} = New.run(["fresh", "--config", path], failing)
+      text = IO.iodata_to_binary(message)
+      assert text =~ "setup script exited"
+      assert text =~ "vzbeam provision fresh --config '#{path}'\n"
+      assert File.regular?(Path.join([home, "fresh", "config.json"]))
+    end
+
+    test "rejects a base, --iso, and a bad file before doing anything", %{path: path} do
+      for args <- [
+            ["dev", "base", "--config", path],
+            ["dev", "--config", path, "--iso", "x.iso"],
+            ["dev", "--config", path, "--ssh-user", "me"],
+            ["--config", path],
+            ["dev", "--config", path <> ".absent"]
+          ] do
+        assert {:error, 2, _} = New.run(args, deps27())
+      end
+
+      refute_received {:ensure, _}
+    end
+  end
+
+  @tag :macos
+  test "a clone leaves behind a leftover provisioning file", %{home: home} do
+    File.write!(Path.join([home, "base", "provision.json"]), "secret")
+    assert {:ok, _} = New.run(["dev", "base"], deps())
+    refute File.exists?(Path.join([home, "dev", "provision.json"]))
   end
 
   test "rejects an unknown option" do

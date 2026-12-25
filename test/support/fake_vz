@@ -1,10 +1,11 @@
 #!/bin/sh
 case "$1" in
-  --version)   echo '{"type":"version","protocol":2}'; exit 0 ;;
+  --version)   echo '{"type":"version","protocol":3}'; exit 0 ;;
   image-info)
     if [ "$2" = "latest" ]; then src=latest; else src=local; fi
     echo "{\"type\":\"image\",\"version\":\"26.5.1\",\"build\":\"25F80\",\"url\":\"file:///x.ipsw\",\"source\":\"$src\"}"
     exit 0 ;;
+  check-provision) echo '{"type":"provision_ok"}'; exit 0 ;;
   reid)        echo '{"type":"reid","machineIdentifier":"NEW-ID","macAddress":"5e:11:22:33:44:55"}'; exit 0 ;;
   install)
     echo "{\"type\":\"install_started\",\"pid\":$$}"

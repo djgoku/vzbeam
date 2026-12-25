@@ -18,12 +18,12 @@ check("args.pair.tag", a.pair("share")?.0 == "tag")
 check("args.pair.path", a.pair("share")?.1 == "/p")
 
 // --- Wire ---
-if let line = Wire.encode(["type": "version", "protocol": 2]) {
+if let line = Wire.encode(["type": "version", "protocol": 3]) {
     check("wire.singleLine", !line.contains("\n"))
     if let data = line.data(using: .utf8),
        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
         check("wire.type", obj["type"] as? String == "version")
-        check("wire.protocol", obj["protocol"] as? Int == 2)
+        check("wire.protocol", obj["protocol"] as? Int == 3)
     } else { check("wire.parse", false) }
 } else { check("wire.encode", false) }
 
@@ -77,6 +77,11 @@ check("run.openbsd.reject.aux", rejectsRun(runBase + ["--guest", "openbsd", "--n
                                                           "--aux", "/tmp/aux.img"]))
 check("run.openbsd.reject.share", rejectsRun(runBase + ["--guest", "openbsd", "--nvram", "/tmp/nvram.bin",
                                                             "--share", "src", "/tmp"]))
+check("run.openbsd.reject.provision", rejectsRun(runBase + ["--guest", "openbsd", "--nvram", "/tmp/nvram.bin",
+                                                               "--provision", "/tmp/provision.json"]))
+let provisionedRun = try? parseRunOpts(runBase + ["--guest", "macos", "--hardware-model", macMid,
+                                                  "--aux", "/tmp/aux.img", "--provision", "/tmp/provision.json"])
+check("run.macos.provision", provisionedRun?.provision == "/tmp/provision.json")
 if let recovery = try? parseRunOpts(runBase + ["--guest", "openbsd",
                                                "--nvram", "/tmp/nvram.bin",
                                                "--iso", "/tmp/recovery.iso"]) {
@@ -88,6 +93,23 @@ let namedRun = try? parseRunOpts(runBase + ["--guest", "openbsd", "--nvram", "/t
                                                "--name", "obsd"])
 check("run.name", namedRun?.name == "obsd")
 check("run.name.absent", (try? parseRunOpts(runBase + ["--guest", "openbsd", "--nvram", "/tmp/nvram.bin"]))?.name == nil)
+
+// --- Provisioning ---
+func decodeProvisioning(_ json: String) -> Provisioning? {
+    try? JSONDecoder().decode(Provisioning.self, from: Data(json.utf8))
+}
+let account = decodeProvisioning(#"{"username":"admin","fullName":"Admin","password":"secret","autoLogin":true}"#)
+check("provision.decodes", account == decodeProvisioning(#"{"autoLogin":true,"password":"secret","fullName":"Admin","username":"admin"}"#)
+      && account?.username == "admin" && account?.autoLogin == true)
+check("provision.reject.missing-field", decodeProvisioning(#"{"username":"admin","fullName":"Admin","autoLogin":true}"#) == nil)
+if #available(macOS 27.0, *) {
+    let options = account.flatMap { try? provisioningStartOptions($0) }
+    check("provision.options.valid", options != nil)
+    check("provision.options.remote-login", options?.guestProvisioningOptions?.enablesRemoteLogin == true)
+    let unnamed = decodeProvisioning(#"{"username":"","fullName":"Admin","password":"secret","autoLogin":true}"#)
+    check("provision.options.reject.empty-username",
+          unnamed != nil && unnamed.flatMap { try? provisioningStartOptions($0) } == nil)
+}
 
 // --- Window title ---
 check("title.named", vmWindowTitle("vzbeam", name: "obsd") == "obsd — vzbeam")

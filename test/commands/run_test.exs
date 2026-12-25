@@ -134,7 +134,7 @@ defmodule VzBeam.Commands.RunTest do
 
     File.write!(
       stale,
-      "#!/bin/sh\necho '{\"type\":\"version\",\"protocol\":1}'\n"
+      "#!/bin/sh\necho '{\"type\":\"version\",\"protocol\":2}'\n"
     )
 
     File.chmod!(stale, 0o755)
@@ -144,7 +144,7 @@ defmodule VzBeam.Commands.RunTest do
              Run.run(["dev"], deps(fn _, _ -> flunk("stale sidecar must not spawn") end))
 
     text = IO.iodata_to_binary(message)
-    assert text =~ "protocol 1"
+    assert text =~ "protocol 2"
     assert text =~ "mix vz.build"
   end
 
@@ -293,6 +293,26 @@ defmodule VzBeam.Commands.RunTest do
   test "passes the bundle name to the sidecar for the window title" do
     assert arg_after(capture_argv(["obsd", "--gui"], "obsd"), "--name") == "obsd"
     assert arg_after(capture_argv(["obsd", "--iso"], "obsd"), "--name") == "obsd"
+  end
+
+  test "boot hands the sidecar a provisioning file only when given one" do
+    pid = live_pid_with_started_log("dev")
+    parent = self()
+
+    spawn =
+      deps(fn argv, _log ->
+        send(parent, {:argv, argv})
+        {:ok, pid}
+      end)
+
+    opts = %{name: "dev", gui: false, resolution: nil, share: nil, iso: nil}
+    assert {:ok, _} = Run.boot(Map.put(opts, :provision, "/b/provision.json"), spawn)
+    assert_received {:argv, argv}
+    assert arg_after(argv, "--provision") == "/b/provision.json"
+
+    File.rm!(VzBeam.Pidfile.path("dev"))
+    refute "--provision" in capture_argv(["dev"], "dev")
+    assert {:error, 2, _} = Run.run(["dev", "--provision", "/b/provision.json"], spawn)
   end
 
   test "bare recovery uses the cached ISO and forces GUI" do

@@ -7,10 +7,12 @@ defmodule VzBeam.Commands.New do
     Cache,
     Defaults,
     Disk,
+    GuestConfig,
     GuestPolicy,
     IsoCache,
     PendingBundle,
-    Resolution
+    Resolution,
+    Shell
   }
 
   @reserved ~w(cache keys bin run.lock)
@@ -27,10 +29,13 @@ defmodule VzBeam.Commands.New do
           cpu: :integer,
           mem_gb: :integer,
           disk_gb: :integer,
+          config: :string,
           ssh_user: :string,
           resolution: :string
         ]
       )
+
+    config = opts[:config]
 
     if invalid != [] do
       {:error, 2, "new: unknown option\n"}
@@ -39,6 +44,9 @@ defmodule VzBeam.Commands.New do
            :ok <- validate_ssh_user_option(opts[:ssh_user]),
            :ok <- validate_resolution(opts[:resolution]) do
         case {positional, opts[:image], opts[:iso]} do
+          _ when config != nil ->
+            configured(positional, opts[:iso], opts, deps)
+
           {[name, base], nil, nil} ->
             with :ok <- reject_iso_only_options(opts) do
               clone(name, base, opts, deps)
@@ -76,8 +84,84 @@ defmodule VzBeam.Commands.New do
 
   defp usage do
     {:error, 2,
-     "usage: vzbeam new <name> <base> | new <name> --image <latest|PATH|URL|BUILD> | new <name> --iso PATH\n"}
+     "usage: vzbeam new <name> <base> | new <name> --image <latest|PATH|URL|BUILD> | " <>
+       "new <name> --config FILE | new <name> --iso PATH\n"}
   end
+
+  # --- restore + provision ---------------------------------------------------
+  defp configured(_positional, iso, _opts, _deps) when is_binary(iso),
+    do: {:error, 2, "new: --config is mutually exclusive with --iso\n"}
+
+  defp configured([_, _], nil, _opts, _deps),
+    do: {:error, 2, "new: --config is mutually exclusive with a base\n"}
+
+  defp configured([name], nil, opts, deps) do
+    path = Path.expand(opts[:config])
+
+    with :ok <- reject_iso_only_options(opts),
+         {:ok, config} <- load_config(path),
+         :ok <- require_macos_27_host(deps.os_version.()),
+         :ok <- check_account(config.user, deps) do
+      sizing =
+        [cpu: config.cpu, mem_gb: config.mem_gb, disk_gb: config.disk_gb]
+        |> Keyword.merge(Keyword.take(opts, [:cpu, :mem_gb, :disk_gb]))
+        |> Keyword.merge(ssh_user: config.user.name, require_major: 27)
+
+      with {:ok, created} <- restore(name, opts[:image] || config.image, sizing, deps) do
+        deps.progress.(created)
+        provision(name, config, path, deps)
+      end
+    else
+      {:error, :iso_only_option} = error -> input_error(error)
+      {:error, _, _} = error -> error
+    end
+  end
+
+  defp configured(_positional, _iso, _opts, _deps), do: usage()
+
+  defp load_config(path) do
+    case GuestConfig.load(path) do
+      {:ok, config} -> {:ok, config}
+      {:error, message} -> {:error, 2, ["new: ", message, "\n"]}
+    end
+  end
+
+  # Darwin 27 is macOS 27. Unattended setup does not exist before it, on host or guest.
+  defp require_macos_27_host({major, _, _}) when major >= 27, do: :ok
+
+  defp require_macos_27_host(_),
+    do: {:error, 1, "new: --config needs a macOS 27 or newer host\n"}
+
+  # Otherwise the framework rejects the account at first boot, after the restore.
+  defp check_account(user, deps) do
+    case deps.check_account.(user) do
+      :ok ->
+        :ok
+
+      {:error, {:vz, _domain, _code, message}} ->
+        {:error, 2, ["new: macOS rejects the account in the config: ", message, "\n"]}
+
+      {:error, _} = error ->
+        error(error)
+    end
+  end
+
+  defp provision(name, config, path, deps) do
+    with {:error, status, message} <- deps.provision.(name, config) do
+      {:error, status,
+       [
+         message,
+         "new: the bundle was kept. To resume:\n  vzbeam provision ",
+         shell_word(name),
+         " --config ",
+         shell_word(path),
+         "\n"
+       ]}
+    end
+  end
+
+  defp shell_word(word),
+    do: if(word =~ ~r|\A[\w./-]+\z|, do: word, else: Shell.quote_arg(word))
 
   defp reject_iso_only_options(opts) do
     if opts[:ssh_user] || opts[:resolution],
@@ -89,7 +173,7 @@ defmodule VzBeam.Commands.New do
   defp validate_ssh_user_option(user), do: validate_ssh_user(user)
 
   defp validate_ssh_user(user) do
-    if Regex.match?(~r/\A[a-z_][a-z0-9_-]{0,30}\z/, user) and user != "root",
+    if GuestPolicy.valid_ssh_user?(user),
       do: :ok,
       else: {:error, :bad_ssh_user}
   end
@@ -217,6 +301,7 @@ defmodule VzBeam.Commands.New do
          :ok <- refute_exists(name),
          {:ok, status, entry} <- deps.ensure.(spec),
          :ok <- announce_image(deps, status, entry),
+         :ok <- require_major(entry, opts[:require_major]),
          {:ok, claim} <- claim_pending(name, deps) do
       complete_claim(claim, deps, fn ->
         with :ok <- Disk.create_sparse(Path.join(claim.path, "disk.img"), disk_bytes),
@@ -235,7 +320,9 @@ defmodule VzBeam.Commands.New do
              :ok <-
                write_manifest(
                  claim.path,
-                 restore_manifest(name, entry, r, cpu, mem_bytes)
+                 name
+                 |> restore_manifest(entry, r, cpu, mem_bytes)
+                 |> maybe_put("sshUser", opts[:ssh_user])
                ) do
           {:ok,
            [
@@ -248,6 +335,16 @@ defmodule VzBeam.Commands.New do
     else
       err -> error(err)
     end
+  end
+
+  defp require_major(_entry, nil), do: :ok
+
+  defp require_major(%{"version" => version}, minimum) do
+    major = GuestPolicy.major_version(version)
+
+    if major && major >= minimum,
+      do: :ok,
+      else: {:error, {:old_image, version}}
   end
 
   defp restore_manifest(name, entry, r, cpu, mem_bytes) do
@@ -475,7 +572,7 @@ defmodule VzBeam.Commands.New do
   defp copy_bundle_contents(base_dir, pending_dir) do
     with {:ok, entries} <- File.ls(base_dir) do
       entries
-      |> Enum.reject(&(&1 == "install-owner.json"))
+      |> Enum.reject(&(&1 in ["install-owner.json", "provision.json"]))
       |> Enum.reduce_while(:ok, fn entry, :ok ->
         case cp_rc(Path.join(base_dir, entry), pending_dir) do
           :ok -> {:cont, :ok}
@@ -497,6 +594,11 @@ defmodule VzBeam.Commands.New do
   end
 
   defp now, do: DateTime.utc_now() |> DateTime.to_iso8601()
+
+  defp error({:error, {:old_image, version}}),
+    do:
+      {:error, 1,
+       ["new: --config needs a macOS 27 or newer image; this one is ", to_string(version), "\n"]}
 
   defp error({:error, :reserved_name}), do: {:error, 1, "new: name is reserved\n"}
 
@@ -631,6 +733,9 @@ defmodule VzBeam.Commands.New do
       claim_pending: &PendingBundle.claim/1,
       cleanup_pending: &PendingBundle.cleanup/1,
       promote_pending: &PendingBundle.promote/1,
-      progress: &default_progress/1
+      progress: &default_progress/1,
+      check_account: &VzBeam.Provision.check_account/1,
+      provision: &VzBeam.Provision.run/2,
+      os_version: &:os.version/0
     }
 end

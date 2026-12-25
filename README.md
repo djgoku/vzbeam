@@ -21,8 +21,10 @@ The full CLI, backed by the Swift `vz` sidecar:
   `remote`, straight from Apple's IPSW catalog — no third-party services)
 - `fetch <spec>` — download + cache a restore image
 - `new <name> --image <spec>` (macOS restore) · `new <name> --iso PATH` (interactive OpenBSD
-  install) · `new <name> <base>` (CoW clone) · `rm` — `new` accepts `--cpu N`, `--mem-gb M`,
+  install) · `new <name> --config FILE` (macOS restore + [unattended setup](#first-macos-boot-one-time-per-base))
+  · `new <name> <base>` (CoW clone) · `rm` — `new` accepts `--cpu N`, `--mem-gb M`,
   `--disk-gb G` (a clone's disk can only grow past its base)
+- `provision <name> --config FILE` — set up a restored macOS bundle, or resume a failed setup
 - `set <name> [--cpu N] [--mem-gb M] [--disk-gb G]` — resize a stopped VM (the disk only grows)
 
 Disk-sizing caveat: growing an *existing* macOS VM (`set --disk-gb`, or a clone's
@@ -55,7 +57,8 @@ is not cached.
 ## Build, test, run
 
 Requires Elixir `~> 1.17` and a compatible Erlang/OTP (e.g. `mise use erlang elixir`, asdf, or
-`brew install elixir`).
+`brew install elixir`). The Swift sidecar needs the macOS 27 SDK to build (Xcode or Command Line
+Tools 27).
 
 ```sh
 mix deps.get
@@ -161,8 +164,55 @@ growth, media verification, and the physical-hardware validation boundary.
 
 ## First macOS boot (one-time per base)
 
-A freshly restored base is unconfigured, so the **first** `run` must be `--gui` to complete macOS
-Setup Assistant:
+A freshly restored macOS is unconfigured. On a **macOS 27 or newer host and guest**, vzbeam can
+do the whole first boot from a config file, with no clicks:
+
+```sh
+vzbeam new base --config examples/macos-dev/base.json   # restore, set up, shut down
+vzbeam new dev base                                     # clone it
+vzbeam run dev
+vzbeam ssh dev -- mise --version
+```
+
+`new --config` first asks macOS whether it will accept the account. It then restores the image, boots
+it, creates the user in place of Setup Assistant, turns on Remote Login, installs vzbeam's SSH key,
+grants the user passwordless sudo, runs the setup script and shuts the guest down. If a step after the restore fails, the bundle is kept and
+`vzbeam provision base --config FILE` resumes; it is safe to rerun. macOS takes the account only on
+the first boot after a restore, so do not `run` a restored base by hand before it is provisioned.
+`provision` also works on a base from `new --image`, before its first boot; the user that logs in is
+then stored as the bundle's SSH user.
+
+A setup script keeps running in the guest if you interrupt vzbeam (Ctrl-C) or the SSH connection
+drops. A rerun refuses to start a second copy: wait and rerun, or `vzbeam kill base` first.
+
+The file, here [examples/macos-dev/base.json](examples/macos-dev/base.json):
+
+```json
+{
+  "image": "latest", "cpu": 8, "memGb": 16, "diskGb": 100,
+  "user": {"name": "admin", "fullName": "Admin", "password": "admin", "autoLogin": true},
+  "setup": "setup.sh"
+}
+```
+
+- `image` (any `<spec>` above) and `user.password` are required. Unknown keys are errors. `--cpu`,
+  `--mem-gb`, `--disk-gb` and `--image` on the command line override the file.
+- macOS has its own rules for the account (for example, a password of four characters or more, and no
+  reserved names such as `guest` or `daemon`). `new --config` reports them before it restores.
+- `setup` is optional: a script, relative to the config file, that runs in the guest as the user
+  with no stdin. Write it so that it is safe to run again. The
+  [example](examples/macos-dev/setup.sh) disables sleep and installs the Command Line Tools and
+  [mise](https://mise.jdx.dev).
+- The copy of the script in the guest (`~/.vzbeam-setup`) is removed after success, so it is not in
+  the base or its clones. After a failure it stays for you to inspect. What the script itself writes
+  stays.
+
+**Use this for disposable guests only.** The password is plain text in the config file, and the
+guest user gets passwordless sudo.
+
+### Manual setup (macOS 26 and older)
+
+The **first** `run` must be `--gui` to complete macOS Setup Assistant:
 
 ```sh
 vzbeam run base --gui     # a window opens (it has a Dock icon). In the guest:

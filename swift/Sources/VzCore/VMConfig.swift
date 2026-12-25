@@ -19,12 +19,14 @@ public struct RunOpts {
     public let createNVRAM: Bool
     public let recovery: Bool
     public let name: String?          // bundle name, shown in the window title
+    public let provision: String?     // path to a Provisioning file; first macOS boot only
 
     public init(guest: GuestOS, machineId: String, hardwareModel: String?,
                 mac: String, disk: String, aux: String?, nvram: String?,
                 iso: String?, cpu: Int, mem: UInt64, gui: Bool,
                 width: Int, height: Int, share: (String, String)?,
-                createNVRAM: Bool, recovery: Bool = false, name: String? = nil) {
+                createNVRAM: Bool, recovery: Bool = false, name: String? = nil,
+                provision: String? = nil) {
         self.guest = guest
         self.machineId = machineId
         self.hardwareModel = hardwareModel
@@ -42,6 +44,7 @@ public struct RunOpts {
         self.createNVRAM = createNVRAM
         self.recovery = recovery
         self.name = name
+        self.provision = provision
     }
 }
 
