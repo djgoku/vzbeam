@@ -1,0 +1,13 @@
+/// Renders the GitHub Actions workflows with action versions pinned to git
+/// SHAs from workflows/__lockfile__.yml. Regenerate with `mise run generate-workflows`.
+amends "@pkl.github.dependabotManagedActions/DependabotManagedActions.pkl"
+
+workflows {
+  // Keep this path: mise's signer continuity pins the workflow that signs releases.
+  ["workflows/ci.yaml"] = import("workflows/ci.pkl")
+}
+
+// This repo doesn't use Dependabot; keep the SHA pinning, drop dependabot.yml.
+output {
+  files = super.files.toMap().remove("dependabot.yml").toMapping()
+}
