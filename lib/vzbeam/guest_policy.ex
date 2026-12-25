@@ -12,6 +12,20 @@ defmodule VzBeam.GuestPolicy do
   @spec ssh_user(map) :: String.t()
   def ssh_user(manifest), do: manifest["sshUser"] || Defaults.values().ssh_user
 
+  @doc "Whether `user` can be a bundle's stored SSH user."
+  @spec valid_ssh_user?(String.t()) :: boolean
+  def valid_ssh_user?(user),
+    do: Regex.match?(~r/\A[a-z_][a-z0-9_-]{0,30}\z/, user) and user != "root"
+
+  @doc "The major number of an OS version string, `nil` if it has none."
+  @spec major_version(term) :: integer | nil
+  def major_version(version) do
+    case Integer.parse(to_string(version)) do
+      {major, _} -> major
+      :error -> nil
+    end
+  end
+
   @spec supports_share?(map) :: boolean
   def supports_share?(manifest), do: guest(manifest) == :macos
 

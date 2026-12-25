@@ -89,7 +89,7 @@ defmodule VzBeam.Commands.New do
   defp validate_ssh_user_option(user), do: validate_ssh_user(user)
 
   defp validate_ssh_user(user) do
-    if Regex.match?(~r/\A[a-z_][a-z0-9_-]{0,30}\z/, user) and user != "root",
+    if GuestPolicy.valid_ssh_user?(user),
       do: :ok,
       else: {:error, :bad_ssh_user}
   end
