@@ -1,3 +1,13 @@
+[settings]
+experimental = true # git task includes
+
+[task_config]
+includes = [
+  "mise-tasks",
+  # generate-workflows, check-workflows
+  "git::https://github.com/djgoku/mise-workflow-tasks.git//tasks?ref=0b5e17eafecb1fa799bc69f57aa70d4a0244aa7f",
+]
+
 [tools]
 "conda:xz-tools" = "latest"
 zig = "0.16.0" # required by burrito at release-build time
