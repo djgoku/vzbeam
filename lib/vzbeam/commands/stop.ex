@@ -17,10 +17,10 @@ defmodule VzBeam.Commands.Stop do
       guest = GuestPolicy.guest(m)
       {out, status} = deps.ssh.(SshConn.args(ip, user) ++ GuestPolicy.shutdown_argv(m))
 
-      if privilege_denied?(guest, out, status) do
-        privilege_error(guest, name, user, out)
-      else
-        reap(name, deps)
+      cond do
+        SshConn.login_refused?(ip, user, out, status) -> login_error(name, ip, user, out)
+        privilege_denied?(guest, out, status) -> privilege_error(guest, name, user, out)
+        true -> reap(name, deps)
       end
     else
       err -> error(err)
@@ -28,6 +28,19 @@ defmodule VzBeam.Commands.Stop do
   end
 
   def run(_, _), do: {:error, 2, "usage: vzbeam stop <name>\n"}
+
+  defp login_error(name, ip, user, out) do
+    {:error, 1,
+     [
+       "stop: #{user}@#{ip} refused the SSH login (",
+       String.trim(out),
+       "). Add the key in ",
+       Keys.public(),
+       " to that user's ~/.ssh/authorized_keys in the guest, or use `vzbeam kill ",
+       name,
+       "`.\n"
+     ]}
+  end
 
   defp privilege_denied?(_guest, _out, 0), do: false
 
