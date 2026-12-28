@@ -17,8 +17,9 @@ vzbeam is split into two pieces:
 
 The full CLI, backed by the Swift `vz` sidecar:
 
-- `ls` / `ip` / `images` — inspect bundles, IPs, restore images (cached `local` + Apple-offered
-  `remote`, straight from Apple's IPSW catalog — no third-party services)
+- `ls [--json]` / `ip` / `images` — inspect bundles, IPs, restore images (cached `local` + Apple-offered
+  `remote`, straight from Apple's IPSW catalog — no third-party services). `ls --json` is
+  [output for programs](#output-for-programs).
 - `fetch <spec>` — download + cache a restore image
 - `new <name> --image <spec>` (macOS restore) · `new <name> --iso PATH` (interactive OpenBSD
   install) · `new <name> --config FILE` (macOS restore + [unattended setup](#first-macos-boot-one-time-per-base))
@@ -53,6 +54,91 @@ All four resolve to the macOS IPSW cache, keyed by build, so the disk is never d
 OpenBSD uses a separate content-addressed ISO cache under `$VZBEAM_HOME/cache/iso`; `new --iso`
 retains the local installer by SHA256 digest, while `run --iso PATH` is a one-shot attachment and
 is not cached.
+
+## Output for programs
+
+Use `vzbeam ls --json` and the exit code of `vzbeam run`. Do not parse the table or the messages.
+
+```sh
+vzbeam ls --json
+```
+
+```json
+{
+  "hostMacOSVMs": {
+    "running": 1,
+    "unknownReason": null
+  },
+  "vms": [
+    {
+      "name": "dev",
+      "status": "running",
+      "base": "base",
+      "guestOS": "macos",
+      "osVersion": "27.2.0",
+      "ip": "192.168.64.7",
+      "cpuCount": 8,
+      "memoryBytes": 17179869184
+    }
+  ]
+}
+```
+
+| Field | Type | Meaning, and when it is null |
+| --- | --- | --- |
+| `hostMacOSVMs.running` | integer or null | Running macOS VMs on the whole Mac. Null if vzbeam cannot count them. |
+| `hostMacOSVMs.unknownReason` | string or null | Why `running` is null. Null when `running` is a number. |
+| `vms` | array | One object for each bundle of this vzbeam home. Empty if the home does not exist. |
+| `name` | string | The bundle name. Never null. |
+| `status` | string | `running` or `stopped`. Never null. |
+| `base` | string or null | The bundle it was cloned from. Null if it is not a clone. |
+| `guestOS` | string or null | `macos` or `openbsd`. Null if `config.json` cannot be used. |
+| `osVersion` | string or null | The guest OS version, with no build number. Null if unknown. |
+| `ip` | string or null | The last DHCP lease, so a stopped VM can have one. Null if there is no lease. |
+| `cpuCount` | integer or null | Null if unknown. |
+| `memoryBytes` | integer or null | Null if unknown. |
+
+A field is also null if `config.json` has no value of the right type for it. If `config.json`
+cannot be used, every field except `name` and `status` is null. If the home exists but cannot be
+listed, `ls --json` prints no JSON and exits 1.
+
+Do not set `VZBEAM_INSTALL_DIR` for a program that reads the JSON. The release binary then prints two
+lines about the install path before it.
+
+The commands have these exit codes:
+
+| Exit code | Meaning | Commands |
+| --- | --- | --- |
+| 0 | Success. For `run`, the VM is up. | all |
+| 1 | Every other failure. | all |
+| 2 | The usage is wrong. | all |
+| 69 | The limit on running macOS VMs is reached, and nothing was started. Stop one and retry. | `run` |
+| 75 | Busy. Another vzbeam command held the host lock for 10 seconds. Run the same command again. | `run`, `provision`, `new` |
+
+`provision` and `new --config` exit 1 when the limit stops their boot.
+
+`new` exits 1, not 75, in two cases where a rerun would not work:
+
+- A restore or install finished, but the bundle could not be saved. The message says what to do.
+- `new --config` found the lock busy after the restore. The bundle exists, so resume with
+  `vzbeam provision`.
+
+Some commands pass another program's status on. A code such as 69 or 75 then comes from that
+program and says nothing about vzbeam:
+
+- `ssh` exits with the status of `ssh`, which is the status of the remote command.
+- `provision` and `new --config` exit with the status of a setup script that failed.
+
+The fields and the codes 69 and 75 stay. New fields may come, so ignore the fields you do not know.
+
+The count has limits:
+
+- macOS allows two running macOS VMs on a Mac. The count includes the VMs of other apps and other
+  vzbeam homes.
+- The count sees only VMs that use Virtualization.framework.
+- The count is null on a macOS other than 27, when the VM of another user runs, and when `ps` or
+  `lsof` fails. It can also be null for a moment while a VM stops, so ask again.
+- The count is a snapshot. Only `run` decides whether a VM can start.
 
 ## Build, test, run
 

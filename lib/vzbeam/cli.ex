@@ -37,7 +37,7 @@ defmodule VzBeam.CLI do
     ssh <name> [-- cmd...]       ssh into a VM (interactive or one-shot)
 
   Inspect:
-    ls                           list VM bundles
+    ls [--json]                  list VM bundles (--json: for programs)
     ip <name>                    print a VM's IP (from DHCP leases)
     displays                     show host display(s) + suggested --resolution values
   """
@@ -104,7 +104,13 @@ defmodule VzBeam.CLI do
 
     --image remains the macOS IPSW restore form:
 
-    #{@spec_help}\
+    #{@spec_help}
+    Exit code 75 means busy: another vzbeam command held the host lock for 10
+    seconds, and you can run the same command again. Two cases exit 1 instead,
+    because a rerun would not work: a finished restore or install that could not
+    be saved (the message says what to do), and a --config setup that stops after
+    the restore (resume it with `vzbeam provision`). If the setup script fails,
+    the exit code is the script's status.
     """,
     "provision" => """
     Usage: vzbeam provision <name> --config FILE
@@ -137,6 +143,10 @@ defmodule VzBeam.CLI do
 
     The password is plain text in FILE and the user gets passwordless sudo: use it
     for disposable guests only.
+
+    Exit code 75 means busy: another vzbeam command held the host lock for 10
+    seconds at the boot, and you can run the same command again. If the setup
+    script fails, the exit code is the script's status.
     """,
     "set" => """
     Usage: vzbeam set <name> [--cpu N] [--mem-gb M] [--disk-gb G]
@@ -193,6 +203,16 @@ defmodule VzBeam.CLI do
     OpenBSD does not support vzbeam's --share path. Recovery media is attached
     read-only, remains attached across guest reboots during that invocation, and
     is detached on the next normal run.
+
+    Exit codes:
+      0   the VM is up
+      2   wrong usage
+      69  the limit on running macOS VMs is reached, and nothing was started.
+          macOS allows two on a Mac and counts those of other apps and other
+          vzbeam homes. Stop one and retry.
+      75  busy: another vzbeam command held the host lock for 10 seconds.
+          Run the same command again.
+      1   every other failure
     """,
     "stop" => """
     Usage: vzbeam stop <name>
@@ -219,10 +239,41 @@ defmodule VzBeam.CLI do
       vzbeam ssh dev -- sw_vers
     """,
     "ls" => """
-    Usage: vzbeam ls
+    Usage: vzbeam ls [--json]
 
     Table of bundles: NAME, STATUS, BASE, OS, IP, CPU, MEM, DISK. DISK is the
     provisioned (sparse) size of disk.img; actual host usage can be smaller.
+
+    --json prints one JSON object for programs. New fields may come, so ignore
+    the ones you do not know.
+
+      hostMacOSVMs.running        integer. Running macOS VMs on the whole Mac, of
+                                  any app that uses Virtualization.framework.
+                                  null if vzbeam cannot count them: on a macOS
+                                  other than 27, when the VM of another user
+                                  runs, when ps or lsof fails, or for a moment
+                                  while a VM stops.
+      hostMacOSVMs.unknownReason  string. Why running is null. null when running
+                                  is a number.
+      vms                         array, one object for each bundle of this home.
+                                  Empty if the home does not exist.
+        name                      string.
+        status                    string, "running" or "stopped".
+        base                      string. The bundle it was cloned from. null if
+                                  it is not a clone.
+        guestOS                   string, "macos" or "openbsd". null if
+                                  config.json cannot be used.
+        osVersion                 string, for example "27.2.0". null if unknown.
+        ip                        string. The last DHCP lease, so a stopped VM can
+                                  have one. null if there is no lease.
+        cpuCount                  integer. null if unknown.
+        memoryBytes               integer. null if unknown.
+
+    A field is also null if config.json has no value of the right type for it, or
+    cannot be used. name and status are never null.
+
+    The count is a snapshot. Only `vzbeam run` decides whether a VM can start.
+    If the home exists but cannot be listed, the exit code is 1.
     """,
     "ip" => """
     Usage: vzbeam ip <name>

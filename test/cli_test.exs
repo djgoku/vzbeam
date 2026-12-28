@@ -92,6 +92,27 @@ defmodule VzBeam.CLITest do
     end
   end
 
+  test "help documents the JSON of ls and the exit codes" do
+    {:ok, ls_help} = VzBeam.CLI.run(["help", "ls"])
+    ls_help = IO.iodata_to_binary(ls_help)
+    assert ls_help =~ "vzbeam ls [--json]"
+
+    for field <- ~w(hostMacOSVMs.running hostMacOSVMs.unknownReason vms name status base
+                    guestOS osVersion ip cpuCount memoryBytes) do
+      assert ls_help =~ field
+    end
+
+    {:ok, run_help} = VzBeam.CLI.run(["help", "run"])
+    run_help = IO.iodata_to_binary(run_help)
+    assert run_help =~ ~r/69\s+the limit on running macOS VMs/
+    assert run_help =~ ~r/75\s+busy/
+
+    for verb <- ["new", "provision"] do
+      {:ok, help} = VzBeam.CLI.run(["help", verb])
+      assert IO.iodata_to_binary(help) =~ "Exit code 75 means busy"
+    end
+  end
+
   test "help for an unknown verb errors with exit code 2" do
     assert {:error, 2, msg} = VzBeam.CLI.run(["help", "bogus"])
     assert IO.iodata_to_binary(msg) =~ "no help for: bogus"

@@ -252,6 +252,27 @@ defmodule VzBeam.ProvisionTest do
     refute File.exists?(Path.join(bundle, "provision.json"))
   end
 
+  test "a busy host lock at the boot passes exit 75 on", %{bundle: bundle} do
+    busy = %{deps(guest()) | boot: fn _ -> {:error, 75, "run: busy\n"} end}
+
+    assert {:error, 75, "run: busy\n"} = Provision.run("base", config(), busy)
+    refute File.exists?(Path.join(bundle, "provision.json"))
+  end
+
+  test "after a restore a busy host lock exits 1, and a script keeps its status", %{
+    home: home,
+    bundle: bundle
+  } do
+    busy = %{deps(guest()) | boot: fn _ -> {:error, 75, "run: busy\n"} end}
+    assert {:error, 1, "run: busy\n"} = Provision.after_restore("base", config(), busy)
+    refute File.exists?(Path.join(bundle, "provision.json"))
+
+    setup = Path.join(home, "setup.sh")
+    File.write!(setup, "exit 75")
+    script = %{deps(guest()) | stream: fn _ -> 75 end}
+    assert {:error, 75, _} = Provision.after_restore("base", config(%{setup: setup}), script)
+  end
+
   test "a login that never works times out with the way to look" do
     guest = guest(password: false)
 

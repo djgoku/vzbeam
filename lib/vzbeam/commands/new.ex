@@ -7,6 +7,7 @@ defmodule VzBeam.Commands.New do
     Cache,
     Defaults,
     Disk,
+    ExitCode,
     GuestConfig,
     GuestPolicy,
     IsoCache,
@@ -212,7 +213,7 @@ defmodule VzBeam.Commands.New do
          :ok <- refute_running(base),
          :ok <- refute_exists(name),
          {:ok, claim} <- claim_pending(name, deps) do
-      complete_claim(claim, deps, fn ->
+      complete_claim(claim, deps, :copy, fn ->
         with :ok <- copy_bundle_contents(Home.bundle_dir(base), claim.path),
              :ok <- maybe_grow_disk(claim.path, opts[:disk_gb]),
              guest = GuestPolicy.guest(base_m),
@@ -303,7 +304,7 @@ defmodule VzBeam.Commands.New do
          :ok <- announce_image(deps, status, entry),
          :ok <- require_major(entry, opts[:require_major]),
          {:ok, claim} <- claim_pending(name, deps) do
-      complete_claim(claim, deps, fn ->
+      complete_claim(claim, deps, :install, fn ->
         with :ok <- Disk.create_sparse(Path.join(claim.path, "disk.img"), disk_bytes),
              {:ok, r} <-
                deps.restore.(
@@ -381,7 +382,7 @@ defmodule VzBeam.Commands.New do
          :ok <- announce_iso(deps, status, entry),
          :ok <- announce_openbsd_instructions(deps, ssh_user),
          {:ok, claim} <- claim_pending(name, deps) do
-      complete_claim(claim, deps, fn ->
+      complete_claim(claim, deps, :install, fn ->
         disk = Path.join(claim.path, "disk.img")
         nvram = Path.join(claim.path, "nvram.bin")
 
@@ -532,12 +533,13 @@ defmodule VzBeam.Commands.New do
     end
   end
 
-  defp complete_claim(claim, deps, work) do
+  # `kind` says what .pending holds: a `:copy` that is cheap to make again, or an `:install`.
+  defp complete_claim(claim, deps, kind, work) do
     case work.() do
       {:ok, output} ->
         case deps.promote_pending.(claim) do
           :ok -> {:ok, output}
-          {:error, reason} -> preserve_after_promote_error(claim, reason)
+          {:error, reason} -> promote_error(claim, kind, reason)
         end
 
       {:error, {:installed, reason, manifest}} ->
@@ -558,7 +560,14 @@ defmodule VzBeam.Commands.New do
     end
   end
 
-  defp preserve_after_promote_error(claim, reason) do
+  # The next claim of this name removes a .pending whose owner has exited.
+  defp promote_error(_claim, :copy, :lock_timeout) do
+    {:error, ExitCode.busy(),
+     "new: the copy was not finished, another vzbeam command holds the host lock; " <>
+       "run the same command again and it replaces the unfinished copy\n"}
+  end
+
+  defp promote_error(claim, _kind, reason) do
     final = Home.bundle_dir(claim.name)
 
     location =
@@ -628,7 +637,7 @@ defmodule VzBeam.Commands.New do
     do: {:error, 1, "new: pending bundle ownership changed; refusing to modify it\n"}
 
   defp error({:error, :lock_timeout}),
-    do: {:error, 1, "new: another vzbeam operation holds the host lock; retry\n"}
+    do: {:error, ExitCode.busy(), "new: another vzbeam operation holds the host lock; retry\n"}
 
   defp error({:error, :lock_corrupt}),
     do: {:error, 1, "new: the host lock is unreadable; inspect it before retrying\n"}
@@ -735,7 +744,7 @@ defmodule VzBeam.Commands.New do
       promote_pending: &PendingBundle.promote/1,
       progress: &default_progress/1,
       check_account: &VzBeam.Provision.check_account/1,
-      provision: &VzBeam.Provision.run/2,
+      provision: &VzBeam.Provision.after_restore/2,
       os_version: &:os.version/0
     }
 end
