@@ -40,6 +40,15 @@ description = "Install deps and run the test suite, then the release task's mock
 depends = ["deps"]
 run = ["mix test", "bash test/ci/release_test.sh"]
 
+[tasks.test-macos]
+description = "Everything CI checks that needs a Mac: the tests, the Swift tests and a release that publishes nothing"
+run = [
+  "mise run ci",
+  "xcrun swift test -c release --package-path swift",
+  # CI sets GITHUB_SHA. Elsewhere the dry run needs any commit.
+  'GITHUB_SHA="${GITHUB_SHA:-0000000000000000000000000000000000000000}" mise run release --dry-run',
+]
+
 [tasks.verify]
 description = "Drive real macOS VMs: verify build | doctor | quick <base> | recovery <base> | full <build-id>"
 run = ".claude/skills/verify/verify.sh"
