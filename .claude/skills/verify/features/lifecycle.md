@@ -26,7 +26,7 @@ Preconditions: a base, and one free macOS slot.
   `stopped`, and the VM's folder is gone after `rm`.
 - **Kill.** Run `$V recovery <base>`. After `kill`, `ls` shows `stopped`.
 - **Interactive shell** (*by hand*). Run `$V vzb ssh <name>` in a terminal. A guest prompt appears.
-- **Third VM** (*by hand*). With two macOS VMs running, `run` exits 1 with `at capacity`. This takes
+- **Third VM** (*by hand*). With two macOS VMs running, `run` exits 69 with `macOS VM limit reached`. This takes
   both slots, so ask the user first.
 
 ## Gotchas

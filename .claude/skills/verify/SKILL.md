@@ -58,7 +58,7 @@ macOS VM slots is free. Every journey runs it first and stops if it fails.
 
 macOS runs at most two macOS VMs at once. Each journey uses one slot at a time. If both are taken,
 ask the user which VM to stop. Never stop a VM you did not start. `doctor` cannot see VMs run by
-other apps, or from another `$VZBEAM_HOME`; `run` then fails with `at capacity`.
+other apps, or from another `$VZBEAM_HOME`; `run` then exits 69 with `macOS VM limit reached`.
 
 ## Drive
 

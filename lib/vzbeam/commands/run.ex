@@ -13,7 +13,8 @@ defmodule VzBeam.Commands.Run do
     Protocol,
     GuestPolicy,
     IsoCache,
-    RunOptions
+    RunOptions,
+    ExitCode
   }
 
   @handshake_ms 60_000
@@ -24,14 +25,20 @@ defmodule VzBeam.Commands.Run do
 
   def run(args, deps) do
     case RunOptions.parse(args) do
-      {:ok, opts} -> boot(opts, deps)
+      {:ok, opts} -> opts |> start(deps) |> exit_code(ExitCode.macos_limit())
       {:error, reason} -> options_error(reason)
     end
   end
 
   @doc "Boot from parsed options. `:provision`, which `run` never sets, names a provisioning file."
   @spec boot(map, map) :: {:ok, iodata} | {:error, non_neg_integer, iodata}
-  def boot(%{name: name} = opts, deps \\ default_deps()) do
+  def boot(opts, deps \\ default_deps()), do: opts |> start(deps) |> exit_code(1)
+
+  defp exit_code({:error, :macos_limit, message}, code), do: {:error, code, message}
+  defp exit_code(result, _code), do: result
+
+  # Like `boot/2`, but a refusal by the macOS VM limit is `{:error, :macos_limit, message}`.
+  defp start(%{name: name} = opts, deps) do
     with {:ok, m} <- Manifest.read_or(name, :no_such_bundle),
          :ok <- refute_running(name),
          :ok <- validate_policy(m, opts),
@@ -45,8 +52,8 @@ defmodule VzBeam.Commands.Run do
       argv = build_argv(vz, name, m, opts, share, iso)
 
       case launch(name, m, argv, run_log, deps) do
-        {:ok, pid} -> finish(name, pid, run_log, opts.gui)
-        {:spawn_exited, pid} -> classify_failure(name, pid, run_log)
+        {:ok, pid} -> finish(name, m, pid, run_log, opts.gui)
+        {:spawn_exited, pid} -> classify_failure(name, m, pid, run_log)
         {:error, reason} -> error({:error, reason})
       end
     else
@@ -60,7 +67,7 @@ defmodule VzBeam.Commands.Run do
     result =
       deps.with_lock.(fn ->
         if GuestPolicy.consumes_macos_slot?(manifest) and count_running() >= 2 do
-          {:error, :at_capacity}
+          {:error, {:macos_limit, :this_home}}
         else
           case deps.spawn.(argv, run_log) do
             {:ok, pid} ->
@@ -92,7 +99,7 @@ defmodule VzBeam.Commands.Run do
     end)
   end
 
-  defp finish(name, pid, run_log, gui) do
+  defp finish(name, manifest, pid, run_log, gui) do
     case await_started(run_log, pid, @handshake_ms) do
       {:ok, _} ->
         {:ok,
@@ -111,7 +118,7 @@ defmodule VzBeam.Commands.Run do
 
       {:error, _reason} = err ->
         cleanup(name, pid)
-        started_error(err, run_log)
+        started_error(err, manifest, run_log)
     end
   end
 
@@ -134,6 +141,8 @@ defmodule VzBeam.Commands.Run do
   end
 
   defp poll(run_log, pid, deadline) do
+    # Check the process before the log: a sidecar that is gone has already written its error.
+    alive = alive?(pid)
     events = read_events(run_log)
     error = Enum.find(events, &match?({:event, "error", _}, &1))
 
@@ -145,10 +154,10 @@ defmodule VzBeam.Commands.Run do
       Enum.any?(events, &match?({:event, "guest_stopped", _}, &1)) ->
         {:error, :exited_early}
 
-      started?(events) and alive?(pid) ->
+      started?(events) and alive ->
         {:ok, pid}
 
-      started?(events) or not alive?(pid) ->
+      started?(events) or not alive ->
         {:error, :exited_early}
 
       System.monotonic_time(:millisecond) >= deadline ->
@@ -183,13 +192,13 @@ defmodule VzBeam.Commands.Run do
   defp alive?(pid),
     do: match?({_, 0}, System.cmd("ps", ["-p", Integer.to_string(pid)], stderr_to_stdout: true))
 
-  defp classify_failure(name, pid, run_log) do
+  defp classify_failure(name, manifest, pid, run_log) do
     cleanup(name, pid)
     events = read_events(run_log)
 
     case Enum.find(events, &match?({:event, "error", _}, &1)) do
       {:event, "error", m} ->
-        vz_error(m["code"], m["message"])
+        vz_error(manifest, m["domain"], m["code"], m["message"])
 
       _ ->
         {:error, 1, ["run failed: sidecar exited during startup; see ", run_log, "\n"]}
@@ -318,27 +327,44 @@ defmodule VzBeam.Commands.Run do
       {:error, 2,
        "usage: vzbeam run <name> [--gui|--headless] [--resolution WxH] [--share tag=/path] [--iso [PATH]]\n"}
 
-  defp started_error({:error, {:vz, _d, code, msg}}, _log), do: vz_error(code, msg)
+  defp started_error({:error, {:vz, domain, code, msg}}, manifest, _log),
+    do: vz_error(manifest, domain, code, msg)
 
-  defp started_error({:error, :timeout}, log),
+  defp started_error({:error, :timeout}, _manifest, log),
     do: {:error, 1, ["run timed out waiting for startup; see ", log, "\n"]}
 
-  defp started_error({:error, :exited_early}, log),
+  defp started_error({:error, :exited_early}, _manifest, log),
     do: {:error, 1, ["run failed: VM exited during startup; see ", log, "\n"]}
 
-  defp vz_error(6, _msg), do: error({:error, :at_capacity})
+  # VZError 6 is the framework's VM limit. It is the macOS limit only for a macOS guest.
+  defp vz_error(manifest, "VZErrorDomain", 6, msg) do
+    if GuestPolicy.consumes_macos_slot?(manifest),
+      do: error({:error, {:macos_limit, :host}}),
+      else: generic_vz_error(6, msg)
+  end
 
-  defp vz_error(code, msg),
+  defp vz_error(_manifest, _domain, code, msg), do: generic_vz_error(code, msg)
+
+  defp generic_vz_error(code, msg),
     do: {:error, 1, ["run failed: VZError ", to_string(code), " ", to_string(msg), "\n"]}
 
   defp error({:error, :no_such_bundle}), do: {:error, 1, "run: no such bundle\n"}
   defp error({:error, :already_running}), do: {:error, 1, "run: already running\n"}
 
-  defp error({:error, :at_capacity}),
-    do: {:error, 1, "run: at capacity (2 macOS VMs already running); stop one first\n"}
+  defp error({:error, {:macos_limit, :this_home}}),
+    do:
+      {:error, :macos_limit,
+       "run: macOS VM limit reached, two VMs of this vzbeam home are running. macOS allows " <>
+         "two on a Mac and counts those of other apps and vzbeam homes; stop one and retry\n"}
+
+  defp error({:error, {:macos_limit, :host}}),
+    do:
+      {:error, :macos_limit,
+       "run: macOS VM limit reached. macOS allows two running macOS VMs on a Mac and counts " <>
+         "those of other apps and vzbeam homes; stop one and retry\n"}
 
   defp error({:error, :lock_timeout}),
-    do: {:error, 1, ["run: another `vzbeam run` is in progress; retry\n"]}
+    do: {:error, ExitCode.busy(), "run: another vzbeam command holds the host lock; retry\n"}
 
   defp error({:error, :lock_corrupt}),
     do: {:error, 1, ["run: ", VzBeam.Lock.path(), " is unreadable; remove it if stale\n"]}

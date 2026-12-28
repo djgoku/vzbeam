@@ -339,6 +339,68 @@ defmodule VzBeam.Commands.NewTest do
     assert File.regular?(Path.join(pending, "config.json"))
   end
 
+  test "a busy host lock at the claim exits 75, a corrupt one 1", %{home: home} do
+    for {reason, code} <- [lock_timeout: 75, lock_corrupt: 1],
+        args <- [
+          ["dev", "base"],
+          ["fresh", "--image", "latest"],
+          ["obsd", "--iso", "x.iso"]
+        ] do
+      locked = %{deps() | claim_pending: fn _ -> {:error, reason} end}
+      assert {:error, ^code, _} = New.run(args, locked)
+      refute File.exists?(Path.join(home, hd(args)))
+    end
+  end
+
+  test "a busy host lock while removing an unfinished copy exits 75" do
+    locked = %{deps() | cleanup_pending: fn _ -> {:error, :lock_timeout} end}
+
+    for {args, failing} <- [
+          {["dev", "base"], %{locked | reid: fn _ -> {:error, :boom} end}},
+          {["fresh", "--image", "latest"], %{locked | restore: fn _, _ -> {:error, :boom} end}},
+          {["obsd", "--iso", "x.iso"], %{locked | install: fn _, _ -> {:error, :boom} end}}
+        ] do
+      assert {:error, 75, message} = New.run(args, failing)
+      assert IO.iodata_to_binary(message) =~ "holds the host lock"
+    end
+  end
+
+  @tag :macos
+  test "a clone that cannot be promoted for a busy lock is replaced by the same command", %{
+    home: home
+  } do
+    # The recorded start time matches no live process, as after the first command has exited.
+    claim_then_exit = fn name ->
+      PendingBundle.claim(name, %{
+        with_lock: &VzBeam.Lock.with_lock/1,
+        process_start: fn _ -> {:ok, "exited"} end
+      })
+    end
+
+    busy = fn claim -> PendingBundle.promote(claim, fn _ -> {:error, :lock_timeout} end) end
+    first = %{deps() | claim_pending: claim_then_exit, promote_pending: busy}
+
+    assert {:error, 75, message} = New.run(["dev", "base"], first)
+    text = IO.iodata_to_binary(message)
+    assert text =~ "was not finished"
+    assert text =~ "run the same command again"
+    pending = Path.join(home, "dev.pending")
+    File.write!(Path.join(pending, "left-over"), "")
+
+    assert {:ok, _} = New.run(["dev", "base"], deps())
+    refute File.exists?(pending)
+    refute File.exists?(Path.join([home, "dev", "left-over"]))
+    assert File.read!(Path.join([home, "dev", "disk.img"])) == "DISK"
+  end
+
+  test "a finished restore that cannot be promoted for a busy lock exits 1", %{home: home} do
+    preserving = %{deps() | promote_pending: fn _ -> {:error, :lock_timeout} end}
+
+    assert {:error, 1, message} = New.run(["fresh", "--image", "latest"], preserving)
+    assert IO.iodata_to_binary(message) =~ "Do not rerun"
+    assert File.regular?(Path.join(home, "fresh.pending/disk.img"))
+  end
+
   # The installer has powered off, so the disk holds the user's interactive install: a
   # later failure keeps it and prints the config vzbeam could not write.
   test "a config write failure after the installer powers off preserves the install", %{
@@ -683,6 +745,15 @@ defmodule VzBeam.Commands.NewTest do
       refute_received {:restore, _}
       refute File.exists?(Path.join(home, "fresh"))
       refute File.exists?(Path.join(home, "fresh.pending"))
+    end
+
+    test "a busy lock at the claim exits 75, at the end of the restore 1", %{path: path} do
+      locked = %{deps27() | claim_pending: fn _ -> {:error, :lock_timeout} end}
+      assert {:error, 75, _} = New.run(["fresh", "--config", path], locked)
+
+      preserving = %{deps27() | promote_pending: fn _ -> {:error, :lock_timeout} end}
+      assert {:error, 1, message} = New.run(["kept", "--config", path], preserving)
+      assert IO.iodata_to_binary(message) =~ "Do not rerun"
     end
 
     test "a failure after the restore keeps the bundle and says how to resume", %{

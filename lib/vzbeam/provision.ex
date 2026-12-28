@@ -85,6 +85,20 @@ defmodule VzBeam.Provision do
     end
   end
 
+  @doc """
+  `run/3` for `new --config`. The bundle exists by now, so `new` cannot be run again, and a
+  busy lock at the boot exits 1.
+  """
+  @spec after_restore(String.t(), GuestConfig.t(), map) ::
+          {:ok, iodata} | {:error, non_neg_integer, iodata}
+  def after_restore(name, config, deps \\ default_deps()) do
+    boot = fn opts ->
+      with {:error, _status, message} <- deps.boot.(opts), do: {:error, 1, message}
+    end
+
+    run(name, config, %{deps | boot: boot})
+  end
+
   @doc "Ask the framework whether it accepts this account, before anything costly depends on it."
   @spec check_account(GuestConfig.User.t(), (Path.t() -> :ok | {:error, term})) ::
           :ok | {:error, term}

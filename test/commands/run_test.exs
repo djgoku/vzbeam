@@ -155,10 +155,14 @@ defmodule VzBeam.Commands.RunTest do
       :ok = VzBeam.Pidfile.write(n, System.pid())
     end
 
-    assert {:error, 1, msg} =
-             Run.run(["dev"], deps(fn _, _ -> flunk("must not spawn at cap") end))
+    never_spawn = deps(fn _, _ -> flunk("must not spawn at cap") end)
 
-    assert IO.iodata_to_binary(msg) =~ "capacity"
+    assert {:error, 69, msg} = Run.run(["dev"], never_spawn)
+    assert IO.iodata_to_binary(msg) =~ "two VMs of this vzbeam home"
+
+    # `provision` and `new --config` come through boot, which keeps exit 1.
+    opts = %{name: "dev", gui: false, resolution: nil, share: nil, iso: nil}
+    assert {:error, 1, ^msg} = Run.boot(opts, never_spawn)
   end
 
   test "spawn forked but vz exited fast -> :process_not_found path -> typed error, no stale vm.pid" do
@@ -168,9 +172,54 @@ defmodule VzBeam.Commands.RunTest do
       ~s({"type":"error","domain":"VZErrorDomain","code":6,"message":"max VMs"}\n)
     )
 
-    assert {:error, 1, msg} = Run.run(["dev"], deps(fn _argv, _log -> {:ok, 999_999} end))
-    assert IO.iodata_to_binary(msg) =~ "capacity"
+    spawn = deps(fn _argv, _log -> {:ok, 999_999} end)
+
+    assert {:error, 69, msg} = Run.run(["dev"], spawn)
+    assert IO.iodata_to_binary(msg) =~ "macOS VM limit reached"
     refute File.exists?(VzBeam.Pidfile.path("dev"))
+
+    opts = %{name: "dev", gui: false, resolution: nil, share: nil, iso: nil}
+    assert {:error, 1, ^msg} = Run.boot(opts, spawn)
+  end
+
+  # The error arrives while the sidecar is still alive, so the handshake reports it.
+  test "the limit reported during the handshake exits 69" do
+    assert {:error, 69, msg} = run_with_error("dev", "VZErrorDomain", 6)
+    assert msg =~ "macOS VM limit reached"
+    refute File.exists?(VzBeam.Pidfile.path("dev"))
+  end
+
+  test "a busy host lock exits 75, from run and from boot, and a corrupt one exits 1" do
+    opts = %{name: "dev", gui: false, resolution: nil, share: nil, iso: nil}
+
+    for {reason, code} <- [lock_timeout: 75, lock_corrupt: 1] do
+      locked = %{
+        with_lock: fn _fun -> {:error, reason} end,
+        spawn: fn _, _ -> flunk("must not spawn without the lock") end
+      }
+
+      assert {:error, ^code, _} = Run.run(["dev"], locked)
+      assert {:error, ^code, _} = Run.boot(opts, locked)
+    end
+  end
+
+  test "code 6 of another domain or of an OpenBSD guest is a generic failure" do
+    for {name, domain} <- [{"dev", "NSPOSIXErrorDomain"}, {"obsd", "VZErrorDomain"}] do
+      assert {:error, 1, msg} = run_with_error(name, domain, 6)
+      assert msg =~ "run failed: VZError 6"
+    end
+  end
+
+  defp run_with_error(name, domain, code) do
+    pid = live_pid_with_started_log(name)
+
+    File.write!(
+      Path.join([System.get_env("VZBEAM_HOME"), name, "run.log"]),
+      Jason.encode!(%{type: "error", domain: domain, code: code, message: "boom"}) <> "\n"
+    )
+
+    {:error, status, msg} = Run.run([name], deps(fn _argv, _log -> {:ok, pid} end))
+    {:error, status, IO.iodata_to_binary(msg)}
   end
 
   test "a non-cap VZError surfaces as a generic run-failed message" do
