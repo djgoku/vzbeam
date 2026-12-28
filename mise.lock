@@ -337,39 +337,39 @@ url = "https://github.com/erlang/otp/releases/download/OTP-29.2.1/otp_win64_29.2
 url_api = "https://api.github.com/repos/erlang/otp/releases/assets/915697158"
 
 [[tools.packslip]]
-version = "1.12.2"
+version = "1.13.0"
 backend = "packslip:packslip.dev"
 specifiers = ["1"]
 unsupported_platforms = ["macos-x64"]
 
 [tools.packslip."platforms.linux-arm64"]
-checksum = "sha256:ab9210dacb041310270191dbd054157b7a1c5bf17c81728590f8812898a6982d"
-url = "https://packslip.dev/v1.12.2/packslip-v1.12.2-linux-arm64.tar.xz"
+checksum = "sha256:75b3b5704f42b88a6b311e5e425c001b2baa2685f0d21f82e7c688d96b0110ad"
+url = "https://packslip.dev/v1.13.0/packslip-v1.13.0-linux-arm64.tar.xz"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
 
 [tools.packslip."platforms.linux-arm64-musl"]
-checksum = "sha256:ab9210dacb041310270191dbd054157b7a1c5bf17c81728590f8812898a6982d"
-url = "https://packslip.dev/v1.12.2/packslip-v1.12.2-linux-arm64.tar.xz"
+checksum = "sha256:75b3b5704f42b88a6b311e5e425c001b2baa2685f0d21f82e7c688d96b0110ad"
+url = "https://packslip.dev/v1.13.0/packslip-v1.13.0-linux-arm64.tar.xz"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
 
 [tools.packslip."platforms.linux-x64"]
-checksum = "sha256:2d58b473985b55e119ffe945deb401aeb2ac12f986a268eb2fcbb21a175f38d7"
-url = "https://packslip.dev/v1.12.2/packslip-v1.12.2-linux-x64.tar.xz"
+checksum = "sha256:5a43e20839192ceae8bcf34d07df9a29b9977c575b99513a2a02f2c085b8cf00"
+url = "https://packslip.dev/v1.13.0/packslip-v1.13.0-linux-x64.tar.xz"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
 
 [tools.packslip."platforms.linux-x64-musl"]
-checksum = "sha256:2d58b473985b55e119ffe945deb401aeb2ac12f986a268eb2fcbb21a175f38d7"
-url = "https://packslip.dev/v1.12.2/packslip-v1.12.2-linux-x64.tar.xz"
+checksum = "sha256:5a43e20839192ceae8bcf34d07df9a29b9977c575b99513a2a02f2c085b8cf00"
+url = "https://packslip.dev/v1.13.0/packslip-v1.13.0-linux-x64.tar.xz"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
 
 [tools.packslip."platforms.macos-arm64"]
-checksum = "sha256:1cc0c3deded8724d043e1ba95876fdcf02ad20dc6bf742b19a466de6654e812c"
-url = "https://packslip.dev/v1.12.2/packslip-v1.12.2-darwin-arm64.tar.xz"
+checksum = "sha256:df579cbed7674a71f3adb2b7dca6b76412af177c37bb12c01c31a01cda522963"
+url = "https://packslip.dev/v1.13.0/packslip-v1.13.0-darwin-arm64.tar.xz"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
 
 [tools.packslip."platforms.windows-x64"]
-checksum = "sha256:79a4241a4cfef534d0db4255d1eac804b385b985ab7495325ee0e4b927a7116e"
-url = "https://packslip.dev/v1.12.2/packslip-v1.12.2-windows-x64.zip"
+checksum = "sha256:22e32637f1f1601116a38b22b8bcf7001f5026d4106b8fefd889ffeb5994fe5b"
+url = "https://packslip.dev/v1.13.0/packslip-v1.13.0-windows-x64.zip"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
 
 [[tools.pkl]]
