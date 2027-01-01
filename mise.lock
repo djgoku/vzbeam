@@ -119,7 +119,7 @@ url = "https://conda.anaconda.org/conda-forge/win-64/vcomp14-14.52.37029-h54d7a3
 checksum = "sha256:a4f93f374563607c7411bd1538e49bcfee42f82fb07bfd7891cb692937aafff8"
 
 [[tools."conda:7zip"]]
-version = "26.06"
+version = "26.07"
 backend = "conda:7zip"
 specifiers = ["latest"]
 
@@ -127,8 +127,8 @@ specifiers = ["latest"]
 channel = "conda-forge"
 
 [tools."conda:7zip"."platforms.linux-arm64"]
-checksum = "sha256:e3c154fd9b1351bdd3e0ee5e1a392ff633ba61397f7139faed4cf7debcd28419"
-url = "https://conda.anaconda.org/conda-forge/linux-aarch64/7zip-26.06-h45ce4d5_0.conda"
+checksum = "sha256:4f0d46d9db51916c0d45a9fc921f07366ace89befb66e60995e6f7eb6b8764c1"
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/7zip-26.07-h45ce4d5_0.conda"
 conda_deps = [
     "libstdcxx-16.2.0-hef695bb_10@c0a10c7ebd82c33a94bf80669094e8e6",
     "libgcc-16.2.0-h205dda4_10@c0a10c7ebd82c33a94bf80669094e8e6",
@@ -137,8 +137,8 @@ conda_deps = [
 ]
 
 [tools."conda:7zip"."platforms.linux-arm64-musl"]
-checksum = "sha256:e3c154fd9b1351bdd3e0ee5e1a392ff633ba61397f7139faed4cf7debcd28419"
-url = "https://conda.anaconda.org/conda-forge/linux-aarch64/7zip-26.06-h45ce4d5_0.conda"
+checksum = "sha256:4f0d46d9db51916c0d45a9fc921f07366ace89befb66e60995e6f7eb6b8764c1"
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/7zip-26.07-h45ce4d5_0.conda"
 conda_deps = [
     "libstdcxx-16.2.0-hef695bb_10@c0a10c7ebd82c33a94bf80669094e8e6",
     "libgcc-16.2.0-h205dda4_10@c0a10c7ebd82c33a94bf80669094e8e6",
@@ -147,8 +147,8 @@ conda_deps = [
 ]
 
 [tools."conda:7zip"."platforms.linux-x64"]
-checksum = "sha256:baf9d45d66158ece85bf23c7043e62456d49270e095ec324c1029f74e8d16b4f"
-url = "https://conda.anaconda.org/conda-forge/linux-64/7zip-26.06-h4dbf13b_0.conda"
+checksum = "sha256:bc5191d9ae69044b82a74f46c7660481520521b1615742a58112dbe4a8f9f8db"
+url = "https://conda.anaconda.org/conda-forge/linux-64/7zip-26.07-h4dbf13b_0.conda"
 conda_deps = [
     "libstdcxx-16.2.0-h934c35e_10@5ccb58a007fe5626d5765256a0c18b6f",
     "libgcc-16.2.0-ha9f2e26_10@5ccb58a007fe5626d5765256a0c18b6f",
@@ -157,8 +157,8 @@ conda_deps = [
 ]
 
 [tools."conda:7zip"."platforms.linux-x64-musl"]
-checksum = "sha256:baf9d45d66158ece85bf23c7043e62456d49270e095ec324c1029f74e8d16b4f"
-url = "https://conda.anaconda.org/conda-forge/linux-64/7zip-26.06-h4dbf13b_0.conda"
+checksum = "sha256:bc5191d9ae69044b82a74f46c7660481520521b1615742a58112dbe4a8f9f8db"
+url = "https://conda.anaconda.org/conda-forge/linux-64/7zip-26.07-h4dbf13b_0.conda"
 conda_deps = [
     "libstdcxx-16.2.0-h934c35e_10@5ccb58a007fe5626d5765256a0c18b6f",
     "libgcc-16.2.0-ha9f2e26_10@5ccb58a007fe5626d5765256a0c18b6f",
@@ -167,18 +167,18 @@ conda_deps = [
 ]
 
 [tools."conda:7zip"."platforms.macos-arm64"]
-checksum = "sha256:e3ff8ce4da78e9731a6ac2f638bd8cb05e2c2ddbe67d80c5dbe5884448d33ff5"
-url = "https://conda.anaconda.org/conda-forge/osx-arm64/7zip-26.06-he80e296_0.conda"
+checksum = "sha256:83a2d82d384efe248bd4893f14e69810d9b19588e954eb9d991f4008160db633"
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/7zip-26.07-he2592e3_0.conda"
 conda_deps = ["libcxx-23.1.7-hc645fd0_0@c1b73878875fcef502c3d18f6926f84c"]
 
 [tools."conda:7zip"."platforms.macos-x64"]
-checksum = "sha256:93da062ecd952b574e06f3c46633e1b6464d92ddbc1804e6606bb49ddb87c3d9"
-url = "https://conda.anaconda.org/conda-forge/osx-64/7zip-26.06-h41675c4_0.conda"
+checksum = "sha256:f5a1906445d8a71bd53374b1d992d453f9a3d65bf662e42e7b5adc975846e541"
+url = "https://conda.anaconda.org/conda-forge/osx-64/7zip-26.07-h3499a18_0.conda"
 conda_deps = ["libcxx-23.1.7-h88b51c2_0@981feda30d3822e8472ce1f0b2a75abb"]
 
 [tools."conda:7zip"."platforms.windows-x64"]
-checksum = "sha256:e5817ccaf18013bc5c53bad1c890e43af18a486a7da83ae3f3664247ca19d597"
-url = "https://conda.anaconda.org/conda-forge/win-64/7zip-26.06-h477610d_0.conda"
+checksum = "sha256:f6b319b0d33694274d59dbb20c0e4c43229b16b18f1999aefefa80fbc25425c9"
+url = "https://conda.anaconda.org/conda-forge/win-64/7zip-26.07-h18f690b_0.conda"
 conda_deps = [
     "vc-14.5-h17caf24_46@ad2b2c719e3bc119b59a76c9f466fc27",
     "vc14_runtime-14.52.37029-h0e191be_46@ad2b2c719e3bc119b59a76c9f466fc27",
